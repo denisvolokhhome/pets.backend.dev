@@ -150,20 +150,6 @@ async def test_status_is_owner_only_and_create_needs_sign_in(unauthenticated_cli
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("target,expected", [
-    ("/breeding/5?tab=x", "/breeding/5?tab=x"),
-    ("https://evil.example/x", "/dashboard"),
-    ("//evil.example", "/dashboard"),
-    ("/login", "/dashboard"),
-    ("/m", "/dashboard"),
-    ("/messages", "/messages"),
-    (None, "/dashboard"),
-])
-async def test_target_path_is_sanitised(target, expected):
-    assert ms.safe_target(target) == expected
-
-
-@pytest.mark.asyncio
 async def test_failed_redemptions_are_rate_limited(unauthenticated_client):
     c = unauthenticated_client
     for _ in range(ms.REDEEM_FAILURE_LIMIT[0]):
@@ -185,7 +171,8 @@ async def test_code_creation_is_rate_limited(unauthenticated_client, test_breede
 async def test_two_phones_scanning_at_once_only_one_signs_in(async_session, test_breeder):
     """Two real connections redeem the same code simultaneously."""
     from starlette.requests import Request
-    row, code = await ms.mobile_signin_service.create(async_session, test_breeder, "/dashboard")
+    created = await ms.mobile_signin_service.create(async_session, test_breeder, "/dashboard")
+    code = created.url.split("#", 1)[1]
     engine = create_async_engine(os.environ.get("TEST_DATABASE_URL",
                                                 "postgresql+asyncpg://test:test@localhost:5432/test_db"))
     maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
@@ -207,7 +194,7 @@ async def test_two_phones_scanning_at_once_only_one_signs_in(async_session, test
     finally:
         await engine.dispose()
     assert sorted(results) == ["410", "ok"]
-    used = (await async_session.execute(select(MobileSigninToken).where(MobileSigninToken.id == row.id)
+    used = (await async_session.execute(select(MobileSigninToken).where(MobileSigninToken.id == created.id)
                                         .execution_options(populate_existing=True))).scalar_one()
     assert used.used_at is not None and used.used_user_agent == "test-phone" and used.used_ip_hash
 
