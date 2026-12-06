@@ -8,7 +8,7 @@ import json
 import uuid
 
 import pytest
-from hypothesis import given, settings, HealthCheck
+from hypothesis import example, given, settings, HealthCheck
 from hypothesis import strategies as st
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,7 +17,7 @@ from app.models.breeder_review import BreederReview
 from app.models.message import Message
 from app.models.user import User
 from app.schemas.breeder_review import VALID_REVIEW_TAGS, ReviewCreate
-from app.services.review_service import ReviewService
+from app.services.review_service import ReviewService, _sanitize_html
 
 
 # ---------------------------------------------------------------------------
@@ -110,7 +110,16 @@ async def _create_location_share_message(
     tags=tags_strategy,
     comment=comment_strategy,
 )
-@settings(max_examples=100, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+# Regression cases: comments containing angle-bracket segments are stored in
+# their sanitized form (Requirement 11.2), e.g. '<0>' is stripped to ''.
+@example(rating=5, tags=[], comment="<0>")
+@example(rating=4, tags=[], comment="Lovely pup <script>alert(1)</script> 10/10")
+@settings(
+    max_examples=100,
+    deadline=None,
+    derandomize=True,
+    suppress_health_check=[HealthCheck.function_scoped_fixture],
+)
 @pytest.mark.asyncio
 async def test_review_creation_round_trip(
     async_session: AsyncSession,
@@ -124,7 +133,9 @@ async def test_review_creation_round_trip(
     comment <= 2000 chars or None), creating a review via
     ReviewService.create_review and reading it back should produce a record
     with identical reviewer_id, breeder_id, thread_id, rating, tags, and
-    comment values.
+    comment values. The comment is compared against its sanitized form,
+    because create_review strips anything that looks like an HTML tag before
+    persisting it (see test_html_sanitization_strips_all_tags).
     """
     # -- Arrange: create prerequisite data inside the session --
     seeker = await _create_pet_seeker(async_session)
@@ -154,7 +165,8 @@ async def test_review_creation_round_trip(
     assert created.thread_id == thread_id
     assert created.rating == rating
     assert created.tags == tags
-    assert created.comment == comment
+    expected_comment = _sanitize_html(comment) if comment is not None else None
+    assert created.comment == expected_comment
     assert created.id is not None
     assert created.created_at is not None
 
@@ -416,7 +428,6 @@ async def test_review_list_ordering(
 # ---------------------------------------------------------------------------
 # Feature: breeder-reviews, Property 8: HTML sanitization strips all tags
 
-from app.services.review_service import _sanitize_html
 
 # Strategy: generate plain text segments and interleave random HTML tags
 _html_tags = [
