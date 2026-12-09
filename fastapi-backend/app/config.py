@@ -278,6 +278,17 @@ class Settings(BaseSettings):
                     "Must match the frontend's environment.enableBilling."
     )
 
+    enable_turnstile: bool = Field(
+        default=False,
+        description="Require a Cloudflare Turnstile token (X-Turnstile-Token header) on "
+                    "register, login and password-reset requests. Must match the frontend's "
+                    "environment.enableTurnstile."
+    )
+    turnstile_secret_key: str = Field(
+        default="",
+        description="Cloudflare Turnstile secret key used for siteverify"
+    )
+
     @field_validator("smtp_tls", mode="before")
     @classmethod
     def parse_smtp_tls(cls, v):
@@ -302,6 +313,16 @@ class Settings(BaseSettings):
     @classmethod
     def parse_enable_waitlist(cls, v):
         """Handle empty string for enable_waitlist (falls back to default: False)."""
+        if v == "" or v is None:
+            return False
+        if isinstance(v, str):
+            return v.lower() in ("true", "1", "yes")
+        return bool(v)
+
+    @field_validator("enable_turnstile", mode="before")
+    @classmethod
+    def parse_enable_turnstile(cls, v):
+        """Handle empty string for enable_turnstile (falls back to default: False)."""
         if v == "" or v is None:
             return False
         if isinstance(v, str):

@@ -466,6 +466,35 @@ ENABLE_WAITLIST=false
 - Must match `enableWaitlist` in `pets.frontend.dev`'s
   `src/environments/environment*.ts` — keep both flags in sync.
 
+---
+
+#### `ENABLE_TURNSTILE` / `TURNSTILE_SECRET_KEY`
+
+Cloudflare Turnstile captcha on anonymous auth forms: every register variant
+(`/api/auth/register`, `/register/pet-seeker`, `/register/service-provider`,
+`/register/from-message`), `/api/auth/jwt/login`, `/api/auth/forgot-password`
+and `/api/auth/reset-password`.
+
+**Format:** Boolean / string
+
+**Default:** `False` / empty
+
+**Example (dev, Cloudflare's public always-pass test secret):**
+```bash
+ENABLE_TURNSTILE=true
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+```
+
+**Notes:**
+- The frontend sends the widget token in the `X-Turnstile-Token` request header.
+  The backend checks it with `https://challenges.cloudflare.com/turnstile/v0/siteverify`
+  (`secret`, `response`, `remoteip` = the resolved client IP).
+- When on, a missing/invalid token, an empty secret, or Cloudflare being
+  unreachable (5 s timeout) returns 400 `{"detail": "captcha_failed"}`.
+- Must match `enableTurnstile` / `turnstileSiteKey` in `pets.frontend.dev`'s
+  `src/environments/environment*.ts`. Dev compose defaults it on with the test
+  secret; prod compose defaults it off.
+
 ### Server Configuration
 
 #### `HOST`

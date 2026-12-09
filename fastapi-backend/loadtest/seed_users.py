@@ -15,13 +15,17 @@ import urllib.request
 from pathlib import Path
 
 PASSWORD = os.environ.get("LOADTEST_PASSWORD", "LoadTest2026!")
+# Registration needs a captcha token when ENABLE_TURNSTILE is on; the default is Cloudflare's
+# dummy token, accepted by the always-pass test secret used on dev.
+TURNSTILE_TOKEN = os.environ.get("LOADTEST_TURNSTILE_TOKEN", "XXXX.DUMMY.TOKEN.XXXX")
 
 
 def post(host: str, path: str, body: dict, ip: str) -> int:
     req = urllib.request.Request(
         host + path,
         data=json.dumps(body).encode(),
-        headers={"Content-Type": "application/json", "X-Forwarded-For": ip},
+        headers={"Content-Type": "application/json", "X-Forwarded-For": ip,
+                 "X-Turnstile-Token": TURNSTILE_TOKEN},
         method="POST",
     )
     try:

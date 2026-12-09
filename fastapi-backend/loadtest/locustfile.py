@@ -34,6 +34,9 @@ _accounts = json.loads(Path(__file__).with_name("accounts.json").read_text()) if
 _seekers = itertools.cycle(_accounts["seekers"] or [None])
 _breeders = itertools.cycle(_accounts["breeders"] or [None])
 PASSWORD = os.environ.get("LOADTEST_PASSWORD", "LoadTest2026!")
+# Sent on every request; only login checks it, and only when ENABLE_TURNSTILE is on. The default is
+# Cloudflare's dummy token, accepted by the always-pass test secret used on dev.
+TURNSTILE_TOKEN = os.environ.get("LOADTEST_TURNSTILE_TOKEN", "XXXX.DUMMY.TOKEN.XXXX")
 
 
 def _fake_ip() -> str:
@@ -46,6 +49,7 @@ class _Base(HttpUser):
 
     def on_start(self):
         self.client.headers["X-Forwarded-For"] = _fake_ip()
+        self.client.headers["X-Turnstile-Token"] = TURNSTILE_TOKEN
         self.breeder_ids = []
         self.offspring_ids = []
 

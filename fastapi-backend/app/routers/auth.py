@@ -12,6 +12,7 @@ from app.services.user_manager import UserManager
 from app.services.notification_service import NotificationService
 from app.schemas.notification import NotificationCreate
 from app.middleware.rate_limiter import rate_limiter, get_client_ip, client_ip
+from app.services.turnstile_service import require_turnstile, require_turnstile_for_login
 from app.dependencies import current_active_user
 from app.models.user import User
 
@@ -62,7 +63,8 @@ router.include_router(
     fastapi_users.get_auth_router(auth_backend),
     prefix="/jwt",
     tags=["auth"],
-    dependencies=[Depends(login_attempt_guard)],
+    # Captcha runs first so failed captchas never count towards the sign-in lockout.
+    dependencies=[Depends(require_turnstile_for_login), Depends(login_attempt_guard)],
 )
 
 # NOTE: We do NOT include the default fastapi-users register router.
@@ -78,6 +80,7 @@ router.include_router(
 router.include_router(
     fastapi_users.get_reset_password_router(),
     tags=["auth"],
+    dependencies=[Depends(require_turnstile)],  # /forgot-password and /reset-password
 )
 
 # NOTE: We do NOT include the default fastapi-users verify router.
@@ -268,7 +271,7 @@ async def google_callback(
         return RedirectResponse(url=error_url)
 
 
-@router.post("/register", tags=["auth"], status_code=status.HTTP_201_CREATED)
+@router.post("/register", tags=["auth"], status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_turnstile)])
 async def register_breeder(
     user_data: UserCreate,
     request: Request,
@@ -332,7 +335,7 @@ async def register_breeder(
     return UserRead.model_validate(user, from_attributes=True)
 
 
-@router.post("/register/pet-seeker", tags=["auth"])
+@router.post("/register/pet-seeker", tags=["auth"], dependencies=[Depends(require_turnstile)])
 async def register_pet_seeker(
     pet_seeker_data: PetSeekerCreate,
     request: Request,
@@ -476,7 +479,7 @@ async def register_pet_seeker(
         )
 
 
-@router.post("/register/from-message", tags=["auth"])
+@router.post("/register/from-message", tags=["auth"], dependencies=[Depends(require_turnstile)])
 async def register_from_message(
     guest_data: GuestToAccountCreate,
     request: Request,
@@ -712,7 +715,7 @@ async def verify_user(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, detail="VERIFY_USER_ALREADY_VERIFIED")
 
 
-@router.post("/register/service-provider", tags=["auth"], status_code=status.HTTP_201_CREATED)
+@router.post("/register/service-provider", tags=["auth"], status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_turnstile)])
 async def register_service_provider(
     service_provider_data: ServiceProviderCreate,
     request: Request,
