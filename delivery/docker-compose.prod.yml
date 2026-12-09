@@ -38,6 +38,10 @@ x-backend-env: &backend-env
   ENABLE_SERVICE_PROVIDERS: "false"
   ENABLE_WAITLIST: "false"
   ENABLE_BILLING: "false"
+  # Cloudflare Turnstile: off until real keys exist. To enable, set ENABLE_TURNSTILE=true and
+  # TURNSTILE_SECRET_KEY in the server .env AND rebuild the frontend with enableTurnstile/turnstileSiteKey.
+  ENABLE_TURNSTILE: ${ENABLE_TURNSTILE:-false}
+  TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
 
 services:
   redis:

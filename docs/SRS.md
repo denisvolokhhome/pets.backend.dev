@@ -539,6 +539,7 @@ The dev host handles about 400 active users with 2 workers (section 8.1). The 50
 | `ENABLE_SERVICE_PROVIDERS` | `enableServiceProviders` | off | Provider sign-up, routes and APIs hidden |
 | `ENABLE_WAITLIST` | `enableWaitlist` | off | `/api/waitlist` returns 404, waitlist UI hidden |
 | `ENABLE_BILLING` | `enableBilling` | off | `/api/billing/*` returns 404 (webhook excepted), no plan limits, pricing hidden |
+| `ENABLE_TURNSTILE` | `enableTurnstile` (+ `turnstileSiteKey`) | off | No captcha. On: register (all variants), `/jwt/login`, `/forgot-password`, `/reset-password` need a valid `X-Turnstile-Token` header (secret `TURNSTILE_SECRET_KEY`), otherwise 400 `captcha_failed`; Cloudflare unreachable also fails closed |
 
 Frontend flags are fixed at build time in `src/environments/*.ts`. Changing a flag means a backend config change and a frontend rebuild. Production values live in `delivery/docker-compose.prod.yml` and `environment.prod.ts`.
 
@@ -560,7 +561,7 @@ Full list with defaults: `fastapi-backend/docs/ENVIRONMENT_VARIABLES.md` and `ap
 | Billing | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `BILLING_ENCRYPTION_KEY` |
 | Admin | `ADMIN_API_KEY` (must equal the admin portal's key), `ADMIN_PASSWORD` (billing dashboard) |
 | Planner | `PLANNER_REMINDERS_ENABLED`, `PLANNER_REMINDER_INTERVAL_SECONDS` |
-| Flags | `ENABLE_SERVICE_PROVIDERS`, `ENABLE_WAITLIST`, `ENABLE_BILLING` |
+| Flags | `ENABLE_SERVICE_PROVIDERS`, `ENABLE_WAITLIST`, `ENABLE_BILLING`, `ENABLE_TURNSTILE` (+ `TURNSTILE_SECRET_KEY`) |
 
 ### 10.3 Frontend environments
 
