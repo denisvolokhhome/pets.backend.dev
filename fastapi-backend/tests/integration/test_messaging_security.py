@@ -184,3 +184,82 @@ async def test_unread_filter_excludes_own_sent_messages(
     h = await _login(unauthenticated_client, test_pet_seeker.email)
     r = await unauthenticated_client.get("/api/messages/?status=unread", headers=h)
     assert r.json()["total"] == 0
+
+
+@pytest.fixture
+async def other_breeder(async_session) -> User:
+    user = User(
+        email="other-breeder@example.com", name="Other Breeder", breedery_name="Other Kennel",
+        is_active=True, is_verified=True, is_breeder=True, account_type="breeder",
+        hashed_password=bcrypt.hashpw(b"testpass123", bcrypt.gensalt()).decode(),
+    )
+    async_session.add(user)
+    await async_session.commit()
+    await async_session.refresh(user)
+    return user
+
+
+@pytest.mark.asyncio
+async def test_breeder_can_start_direct_conversation_with_another_breeder(
+    unauthenticated_client, test_breeder, other_breeder
+):
+    ha = await _login(unauthenticated_client, test_breeder.email)
+    hb = await _login(unauthenticated_client, other_breeder.email)
+    r1 = await unauthenticated_client.post(
+        "/api/messages/direct", json={"receiver_id": str(other_breeder.id), "message": "hi colleague"}, headers=ha)
+    assert r1.status_code == 201, r1.text
+    tid = r1.json()["thread_id"]
+    assert r1.json()["receiver_id"] == str(other_breeder.id)
+
+    # The other breeder sees the conversation and replies in it.
+    unread = (await unauthenticated_client.get("/api/messages/unread-count", headers=hb)).json()
+    assert unread["unread_count"] == 1
+    inbox = await unauthenticated_client.get(f"/api/messages/threads/{tid}", headers=hb)
+    assert inbox.status_code == 200 and [m["message"] for m in inbox.json()["messages"]] == ["hi colleague"]
+    r2 = await unauthenticated_client.post(
+        "/api/messages/direct", json={"receiver_id": str(test_breeder.id), "message": "hello", "thread_id": tid},
+        headers=hb)
+    assert r2.status_code == 201, r2.text
+    assert r2.json()["thread_id"] == tid and r2.json()["receiver_id"] == str(test_breeder.id)
+
+    # And the first breeder can reply again without a thread id; it stays one conversation.
+    r3 = await unauthenticated_client.post(
+        "/api/messages/direct", json={"receiver_id": str(other_breeder.id), "message": "again"}, headers=ha)
+    assert r3.status_code == 201 and r3.json()["thread_id"] == tid
+    thread = await unauthenticated_client.get(f"/api/messages/threads/{tid}", headers=hb)
+    assert [m["message"] for m in thread.json()["messages"]] == ["hi colleague", "hello", "again"]
+
+
+@pytest.mark.asyncio
+async def test_breeder_can_message_another_breeder_about_offspring(
+    unauthenticated_client, test_breeder, other_breeder, test_offspring
+):
+    hb = await _login(unauthenticated_client, other_breeder.email)
+    r = await unauthenticated_client.post(
+        f"/api/messages/offspring/{test_offspring.id}", json={"message": "stud question"}, headers=hb)
+    assert r.status_code == 201, r.text
+    tid = r.json()["thread_id"]
+    assert r.json()["receiver_id"] == str(test_breeder.id)
+
+    ha = await _login(unauthenticated_client, test_breeder.email)
+    reply = await unauthenticated_client.post(
+        f"/api/messages/offspring/{test_offspring.id}", json={"message": "sure", "thread_id": tid}, headers=ha)
+    assert reply.status_code == 201 and reply.json()["receiver_id"] == str(other_breeder.id)
+
+
+@pytest.mark.asyncio
+async def test_guest_cannot_message_a_breeder(unauthenticated_client, test_breeder, test_offspring):
+    r = await unauthenticated_client.post(
+        "/api/messages/direct", json={"receiver_id": str(test_breeder.id), "message": "hi"})
+    assert r.status_code == 401
+    r = await unauthenticated_client.post(
+        f"/api/messages/offspring/{test_offspring.id}", json={"message": "hi"})
+    assert r.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_breeder_still_cannot_direct_message_self(unauthenticated_client, test_breeder):
+    h = await _login(unauthenticated_client, test_breeder.email)
+    r = await unauthenticated_client.post(
+        "/api/messages/direct", json={"receiver_id": str(test_breeder.id), "message": "me"}, headers=h)
+    assert r.status_code == 400

@@ -873,8 +873,7 @@ async def convert_to_breeder(
     This is a one-way, irreversible operation. Once converted, the user
     cannot revert to pet seeker without contacting support@breedly.us.
 
-    As a breeder the user will not be able to message other breeders
-    within the application. The breeder account must be verified before
+    The breeder account must be verified before
     the user can publish offspring listings or their public profile.
 
     Returns:
@@ -907,8 +906,7 @@ async def convert_to_breeder(
                 title="Account converted to Breeder",
                 message=(
                     "Your account has been converted to a Breeder account. "
-                    "Please note: as a breeder you cannot message other breeders "
-                    "within the application, and this change is irreversible. "
+                    "Please note: this change is irreversible. "
                     "To revert, contact support@breedly.us. "
                     "You will need to verify your breeding account before you can "
                     "publish offspring listings or your public breeder profile."
