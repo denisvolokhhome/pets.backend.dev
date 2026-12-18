@@ -1,6 +1,9 @@
 """
-Seed test data: 3 breeders with pets/locations and 3 service providers with services.
-For development/testing purposes only. Safe to run multiple times (idempotent).
+Seed test data: 3 breeders with pets/locations, 3 service providers with services
+and 1 pet seeker. Locations get coordinates, so map search finds them without
+geocoding. For development/testing purposes only. Safe to run multiple times
+(idempotent). The frontend e2e suite (e2e/messaging-e2e.spec.ts) relies on these
+accounts.
 
 Usage:
     cd pets.backend.dev/fastapi-backend
@@ -40,6 +43,8 @@ BREEDERS = [
         "account_type": "breeder",
         "location": {
             "name": "Golden Paws Kennel",
+            "latitude": 39.451187,
+            "longitude": -77.402181,
             "address1": "1234 Rosemont Avenue",
             "city": "Frederick",
             "state": "MD",
@@ -73,6 +78,8 @@ BREEDERS = [
         "account_type": "breeder",
         "location": {
             "name": "Silk Road Cattery",
+            "latitude": 39.428264,
+            "longitude": -77.394801,
             "address1": "88 West Patrick Street",
             "city": "Frederick",
             "state": "MD",
@@ -106,6 +113,8 @@ BREEDERS = [
         "account_type": "breeder",
         "location": {
             "name": "Blue Ridge Labs",
+            "latitude": 39.451072,
+            "longitude": -77.372415,
             "address1": "500 Shookstown Road",
             "city": "Frederick",
             "state": "MD",
@@ -144,6 +153,8 @@ SERVICE_PROVIDERS = [
         "categories": ["grooming", "pet-sitting"],
         "location": {
             "name": "Amy's Mobile Grooming",
+            "latitude": 39.421668,
+            "longitude": -77.39671,
             "address1": "210 North Market Street",
             "city": "Frederick",
             "state": "MD",
@@ -188,6 +199,8 @@ SERVICE_PROVIDERS = [
         "categories": ["dog-walking", "pet-training"],
         "location": {
             "name": "Carlos Dog Services",
+            "latitude": 39.422326,
+            "longitude": -77.381389,
             "address1": "125 East Church Street",
             "city": "Frederick",
             "state": "MD",
@@ -232,6 +245,8 @@ SERVICE_PROVIDERS = [
         "categories": ["pet-boarding", "pet-daycare", "cat-sitting"],
         "location": {
             "name": "Lisa's Pet Haven",
+            "latitude": 39.423833,
+            "longitude": -77.365488,
             "address1": "77 Willowdale Drive",
             "city": "Frederick",
             "state": "MD",
@@ -267,6 +282,16 @@ SERVICE_PROVIDERS = [
                 "price_unit": "per_day",
             },
         ],
+    },
+]
+
+
+# ── Pet seeker seed data ──────────────────────────────────────────────────────
+
+PET_SEEKERS = [
+    {
+        "email": "petseeker.test@breedly.test",
+        "name": "Alex Johnson",
     },
 ]
 
@@ -317,6 +342,8 @@ async def get_or_create_location(session, user_id, loc_data: dict) -> Location:
         loc.country = loc_data["country"]
         loc.zipcode = loc_data["zipcode"]
         loc.location_type = loc_data.get("location_type", "user")
+        if "latitude" in loc_data:
+            loc.set_coordinates(loc_data["latitude"], loc_data["longitude"])
         await session.flush()
         return loc
 
@@ -332,6 +359,8 @@ async def get_or_create_location(session, user_id, loc_data: dict) -> Location:
         is_published=loc_data.get("is_published", True),
         is_default=loc_data.get("is_default", True),
     )
+    if "latitude" in loc_data:
+        loc.set_coordinates(loc_data["latitude"], loc_data["longitude"])
     session.add(loc)
     await session.flush()
     return loc
@@ -483,6 +512,22 @@ async def seed():
 
         await session.commit()
 
+        print("\n" + "=" * 60)
+        print("Seeding test pet seekers")
+        print("=" * 60)
+
+        for ps in PET_SEEKERS:
+            print(f"\n→ {ps['name']} ({ps['email']})")
+            await get_or_create_user(
+                session,
+                email=ps["email"],
+                name=ps["name"],
+                is_breeder=False,
+                account_type="pet_seeker",
+            )
+
+        await session.commit()
+
         # Summary
         print("\n" + "=" * 60)
         print("Summary")
@@ -496,11 +541,15 @@ async def seed():
         pets_count = await session.execute(
             text("SELECT COUNT(*) FROM pets WHERE is_deleted = false")
         )
+        seekers_count = await session.execute(
+            text("SELECT COUNT(*) FROM users WHERE account_type = 'pet_seeker'")
+        )
         services_count = await session.execute(
             text("SELECT COUNT(*) FROM services WHERE is_deleted = false")
         )
         print(f"  Breeders:          {breeders_count.scalar()}")
         print(f"  Service providers: {sp_count.scalar()}")
+        print(f"  Pet seekers:       {seekers_count.scalar()}")
         print(f"  Pets:              {pets_count.scalar()}")
         print(f"  Services:          {services_count.scalar()}")
         print()

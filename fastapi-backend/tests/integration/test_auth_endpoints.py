@@ -504,3 +504,19 @@ async def test_convert_to_breeder_sets_account_type_breeder(client: AsyncClient)
     me_data = me_response.json()
     assert me_data["is_breeder"] is True
     assert me_data["account_type"] == "breeder"
+
+
+@pytest.mark.asyncio
+async def test_convert_to_breeder_notice_does_not_forbid_breeder_messaging(client: AsyncClient):
+    """Breeders may message other breeders, so the conversion notice must not say otherwise."""
+    creds = {"email": "convert-notice@example.com", "password": "SecurePassword123!"}
+    await client.post("/api/auth/register/pet-seeker", json=creds)
+    login = await client.post("/api/auth/jwt/login", data={"username": creds["email"], "password": creds["password"]})
+    headers = {"Authorization": f"Bearer {login.json()['access_token']}"}
+
+    assert (await client.post("/api/auth/convert-to-breeder", headers=headers)).status_code == 200
+
+    notes = (await client.get("/api/notifications/", headers=headers, params={"type": "account_type_changed"})).json()
+    assert notes, "conversion notification missing"
+    text = notes[0]["message"].lower()
+    assert "cannot message" not in text and "other breeders" not in text
