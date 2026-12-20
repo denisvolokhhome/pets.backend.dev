@@ -33,6 +33,7 @@ from app.models.document import Document
 from app.models.location import Location
 from app.models.offspring import Offspring
 from app.models.offspring_image import OffspringImage
+from app.models.offspring_weight import OffspringWeight
 from app.models.pet import Pet
 from app.models.pet_image import PetImage
 from app.services.object_storage import (
@@ -125,6 +126,7 @@ async def collect_export_data(session: AsyncSession, user_id: uuid.UUID) -> Expo
     matings: list = []
     tests: list = []
     milestones: list = []
+    weights: list = []
     if breeding_ids:
         links = (await session.execute(
             select(BreedingPet).where(BreedingPet.breeding_id.in_(breeding_ids)).order_by(BreedingPet.id)
@@ -140,6 +142,10 @@ async def collect_export_data(session: AsyncSession, user_id: uuid.UUID) -> Expo
         milestones = (await session.execute(
             select(BreedingMilestone).where(BreedingMilestone.breeding_id.in_(breeding_ids))
             .order_by(BreedingMilestone.breeding_id, BreedingMilestone.due_on)
+        )).scalars().all()
+        weights = (await session.execute(
+            select(OffspringWeight).where(OffspringWeight.breeding_id.in_(breeding_ids))
+            .order_by(OffspringWeight.breeding_id, OffspringWeight.measured_at, OffspringWeight.offspring_id)
         )).scalars().all()
 
     # Names for any referenced pet, including parents/sires owned by other breeders
@@ -180,6 +186,11 @@ async def collect_export_data(session: AsyncSession, user_id: uuid.UUID) -> Expo
         cols + ["breed", "father", "mother"],
         [_row(o, cols) + [breed_names.get(o.breed_id), pet_names.get(o.father_id), pet_names.get(o.mother_id)]
          for o in offspring],
+    )
+    pup_names = {o.id: o.name for o in offspring}
+    cols = _columns(OffspringWeight)
+    data.tables["offspring_weights.csv"] = (
+        cols + ["offspring"], [_row(w, cols) + [pup_names.get(w.offspring_id)] for w in weights]
     )
 
     # Files
