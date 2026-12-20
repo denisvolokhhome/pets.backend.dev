@@ -25,6 +25,7 @@ from app.routers.services import router as services_router
 from app.routers import breeding_planner
 from app.routers import waitlist
 from app.routers import litter_applications, heat_cycles
+from app.routers import offspring_weights
 from app.routers import mobile_signin
 from app.routers import documents, exports
 
@@ -371,6 +372,7 @@ app.include_router(waitlist.router)
 # Before breedings: /api/breedings/public/{id} and /api/breedings/{id}/applications
 app.include_router(litter_applications.router)
 app.include_router(heat_cycles.router)
+app.include_router(offspring_weights.router)
 app.include_router(breedings.router, tags=["breedings"])
 app.include_router(locations.router, tags=["locations"])
 app.include_router(geocoding.router, tags=["geocoding"])
