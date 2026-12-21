@@ -23,6 +23,7 @@ x-backend-env: &backend-env
   DEBUG: "false"
   TESTING: "false"
   FRONTEND_URL: https://breedly.us
+  PUBLIC_API_URL: https://api.breedly.us
   ALLOWED_ORIGINS: https://breedly.us,https://www.breedly.us
   CLIENT_IP_HEADER: CF-Connecting-IP
   STORAGE_PATH: /app/storage
@@ -38,6 +39,7 @@ x-backend-env: &backend-env
   ENABLE_SERVICE_PROVIDERS: "false"
   ENABLE_WAITLIST: "false"
   ENABLE_BILLING: "false"
+  ENABLE_SEARCH_ALERTS: "false"
   # Cloudflare Turnstile: off until real keys exist. To enable, set ENABLE_TURNSTILE=true and
   # TURNSTILE_SECRET_KEY in the server .env AND rebuild the frontend with enableTurnstile/turnstileSiteKey.
   ENABLE_TURNSTILE: ${ENABLE_TURNSTILE:-false}

@@ -289,6 +289,22 @@ class Settings(BaseSettings):
         description="Cloudflare Turnstile secret key used for siteverify"
     )
 
+    enable_search_alerts: bool = Field(
+        default=False,
+        description="Enable saved search alerts ('Notify me when pets are available') and their "
+                    "email digest sweep. Must match the frontend's environment.enableSearchAlerts."
+    )
+    search_alert_interval_seconds: int = Field(
+        default=900,
+        ge=60,
+        description="Seconds between search alert sweeps (each alert still emails at most once a day)"
+    )
+    public_api_url: str = Field(
+        default="",
+        description="Public origin of this API (e.g. https://api.breedly.us), used to build absolute "
+                    "image and one-click unsubscribe URLs in emails. Empty: emails go without them."
+    )
+
     @field_validator("smtp_tls", mode="before")
     @classmethod
     def parse_smtp_tls(cls, v):
@@ -323,6 +339,16 @@ class Settings(BaseSettings):
     @classmethod
     def parse_enable_turnstile(cls, v):
         """Handle empty string for enable_turnstile (falls back to default: False)."""
+        if v == "" or v is None:
+            return False
+        if isinstance(v, str):
+            return v.lower() in ("true", "1", "yes")
+        return bool(v)
+
+    @field_validator("enable_search_alerts", mode="before")
+    @classmethod
+    def parse_enable_search_alerts(cls, v):
+        """Handle empty string for enable_search_alerts (falls back to default: False)."""
         if v == "" or v is None:
             return False
         if isinstance(v, str):

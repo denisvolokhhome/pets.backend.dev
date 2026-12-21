@@ -125,6 +125,10 @@ services:
       
       # Frontend URL
       FRONTEND_URL: https://dev.breedly.us
+      # Public API origin for absolute image / unsubscribe links in emails
+      PUBLIC_API_URL: https://api-dev.breedly.us
+      # Saved search alerts: must match the frontend's environment.ts enableSearchAlerts
+      ENABLE_SEARCH_ALERTS: ${ENABLE_SEARCH_ALERTS:-true}
       
       # Environment
       DEBUG: false
