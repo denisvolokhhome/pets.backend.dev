@@ -19,7 +19,12 @@ Flag: `ENABLE_SEARCH_ALERTS` (default off; must match the frontend's
   default 900 s, skipped when SMTP is not configured) sends **at most one digest per alert per
   24 h**, with up to 6 pets ("…and N more" links to the search). Pets not shown lead the next digest.
 - `search_alert_deliveries` (unique user + offspring): a user is told about a given pet once,
-  however many of their alerts match it.
+  however many of their alerts match it — also if the pet is later reserved and released again
+  (a release re-announces it only to users who have not heard about it yet).
+- Known gap: pets that become visible because their breeder publishes a new location (or is
+  reactivated) keep their old `listed_at` and are not announced.
+- Unsubscribe tokens are HMAC-signed with `SECRET_KEY` and never expire; rotating `SECRET_KEY`
+  invalidates the links in emails already sent.
 - If sending fails, the claim and deliveries are rolled back and the next sweep retries.
 - Emails need `PUBLIC_API_URL` (e.g. `https://api.breedly.us`) for photos and the RFC 8058
   one-click `List-Unsubscribe` header; without it they go out without both.

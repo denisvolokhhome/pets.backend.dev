@@ -223,3 +223,17 @@ async def test_digest_caps_pets_and_counts_the_rest(async_session, sent, seeker,
     # the rest lead the next day's digest
     assert await svc.run_sweep(async_session, _now(hours=25)) == 1
     assert sent[1]["subject"] == "New Pet Alert: 2 new pets match your search"
+
+
+@pytest.mark.asyncio
+async def test_error_while_sending_releases_the_claim(async_session, monkeypatch, sent, seeker, kennel, test_breed):
+    alert = await _alert(async_session, seeker)
+    await _offspring(async_session, kennel, test_breed)
+
+    async def boom(**kw):
+        raise RuntimeError("smtp exploded")
+    monkeypatch.setattr(svc.email_service, "send_email", boom)
+    assert await svc.run_sweep(async_session, _now()) == 0   # logged, sweep goes on
+    await async_session.refresh(alert)
+    assert alert.last_notified_at is None
+    assert (await async_session.execute(select(SearchAlertDelivery))).scalars().all() == []

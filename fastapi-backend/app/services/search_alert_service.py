@@ -343,16 +343,23 @@ async def _process_alert(db: AsyncSession, alert_id: uuid.UUID, now: datetime) -
         await _release(db, alert_id, previous, alert.user_id, [])
         return False
 
-    digest = build_digest(alert, matches, total)
-    sent = await email_service.send_email(
-        to=user.email,
-        subject=digest.subject,
-        html=render_html(digest),
-        text=render_text(digest),
-        headers=_unsubscribe_headers(alert),
-    )
+    claimed_ids = [m.offspring.id for m in matches]
+    try:
+        digest = build_digest(alert, matches, total)
+        sent = await email_service.send_email(
+            to=user.email,
+            subject=digest.subject,
+            html=render_html(digest),
+            text=render_text(digest),
+            headers=_unsubscribe_headers(alert),
+        )
+    except Exception:
+        # The claim and deliveries are already committed: undo them or these pets are never sent.
+        await db.rollback()
+        await _release(db, alert_id, previous, alert.user_id, claimed_ids)
+        raise
     if not sent:
-        await _release(db, alert_id, previous, alert.user_id, [m.offspring.id for m in matches])
+        await _release(db, alert_id, previous, alert.user_id, claimed_ids)
         return False
     return True
 
