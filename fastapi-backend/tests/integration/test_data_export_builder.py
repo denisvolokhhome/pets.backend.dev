@@ -19,6 +19,7 @@ from app.models.document import Document
 from app.models.location import Location
 from app.models.offspring import Offspring
 from app.models.offspring_image import OffspringImage
+from app.models.offspring_weight import OffspringWeight
 from app.models.pet import Pet
 from app.models.pet_image import PetImage
 from app.models.user import User
@@ -85,6 +86,13 @@ async def breedery(async_session: AsyncSession, test_breeder: User, test_breed, 
                     date_of_birth=date(2024, 3, 1), status="Sold", price=Decimal("1500"))
     async_session.add(pup)
     await async_session.flush()
+    async_session.add_all([
+        OffspringWeight(offspring_id=pup.id, breeding_id=test_breeding.id, weighing_id=uuid.uuid4(),
+                        weight=Decimal("412.5"), unit="g", measured_at=datetime(2024, 3, 2, 9, tzinfo=timezone.utc),
+                        note="day 1", created_by_id=test_breeder.id),
+        OffspringWeight(offspring_id=pup.id, breeding_id=test_breeding.id, weighing_id=uuid.uuid4(),
+                        weight=Decimal("0.46"), unit="kg", measured_at=datetime(2024, 3, 3, 9, tzinfo=timezone.utc)),
+    ])
     async_session.add(OffspringImage(offspring_id=pup.id, image_path=_put(storage_root, "app/biscuit.jpg", b"pup"),
                                      is_primary=True, display_order=0))
     await async_session.commit()
@@ -103,7 +111,8 @@ async def test_zip_contains_all_csvs_and_files(async_session, test_breeder, bree
     zf, missing = await _build(async_session, test_breeder, storage_root, tmp_path)
     names = zf.namelist()
     for csv_name in ["locations.csv", "pets.csv", "breedings.csv", "breeding_pets.csv", "matings.csv",
-                     "progesterone_tests.csv", "milestones.csv", "offspring.csv"]:
+                     "progesterone_tests.csv", "milestones.csv", "offspring.csv",
+                     "offspring_weights.csv"]:
         assert ROOT + csv_name in names, csv_name
     assert ROOT + "README.txt" in names
     assert any(n.startswith(ROOT + "photos/pets/Daisy_") for n in names)
@@ -127,6 +136,12 @@ async def test_zip_contains_all_csvs_and_files(async_session, test_breeder, bree
 
     matings = _read_csv(zf, "matings.csv")
     assert matings[0]["sire"] == "Duke"
+
+    weights = _read_csv(zf, "offspring_weights.csv")
+    assert [(w["offspring"], w["weight"], w["unit"]) for w in weights] == [("Biscuit", "412.500", "g"),
+                                                                         ("Biscuit", "0.460", "kg")]
+    assert weights[0]["note"] == "day 1" and weights[0]["measured_at"].startswith("2024-03-02T09:00:00")
+    assert "user_id" not in weights[0]
 
     locations = _read_csv(zf, "locations.csv")
     assert "coordinates" not in locations[0]
@@ -423,3 +438,22 @@ async def test_only_one_active_export_per_user_at_db_level(async_session, test_b
     with pytest.raises(IntegrityError):
         await async_session.commit()
     await async_session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_weights_named_even_if_offspring_user_differs(async_session, test_breeder, test_breeding,
+                                                            storage_root, tmp_path):
+    other = User(email="helper@example.com", hashed_password="x", name="Helper", is_active=True, is_breeder=True)
+    async_session.add(other)
+    await async_session.flush()
+    pup = Offspring(breeding_id=test_breeding.id, user_id=other.id, name="Pebble", gender="Female",
+                    date_of_birth=date(2024, 3, 1), status="Available")
+    async_session.add(pup)
+    await async_session.flush()
+    async_session.add(OffspringWeight(offspring_id=pup.id, breeding_id=test_breeding.id, weighing_id=uuid.uuid4(),
+                                      weight=Decimal("300"), unit="g",
+                                      measured_at=datetime(2024, 3, 2, tzinfo=timezone.utc)))
+    await async_session.commit()
+
+    zf, _ = await _build(async_session, test_breeder, storage_root, tmp_path)
+    assert [w["offspring"] for w in _read_csv(zf, "offspring_weights.csv")] == ["Pebble"]

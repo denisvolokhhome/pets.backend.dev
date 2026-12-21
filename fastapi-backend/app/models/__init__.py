@@ -12,6 +12,7 @@ from app.models.message import Message
 from app.models.offspring import Offspring
 from app.models.offspring_image import OffspringImage
 from app.models.offspring_favorite import OffspringFavorite
+from app.models.offspring_weight import OffspringWeight
 from app.models.notification import Notification
 from app.models.notification_preference import NotificationPreference
 from app.models.plan import Plan
@@ -47,6 +48,7 @@ __all__ = [
     "Offspring",
     "OffspringImage",
     "OffspringFavorite",
+    "OffspringWeight",
     "Notification",
     "NotificationPreference",
     "Plan",
