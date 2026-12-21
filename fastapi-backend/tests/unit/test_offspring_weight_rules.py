@@ -48,3 +48,9 @@ def test_same_instant_uses_created_at():
     early, late = T0, T0 + timedelta(seconds=5)
     ch = rules.changes([_p(2, "a", 410, created=late), _p(1, "a", 400, created=early)])
     assert ch[2].previous_entry_id == 1 and ch[2].delta_grams == 10.0
+
+
+def test_full_tie_is_ordered_by_id():
+    same = T0
+    a = rules.changes([_p("b", "x", 420, created=same), _p("a", "x", 400, created=same)])
+    assert a["b"].previous_entry_id == "a" and a["a"].previous_entry_id is None

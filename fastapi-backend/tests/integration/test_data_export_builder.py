@@ -438,3 +438,22 @@ async def test_only_one_active_export_per_user_at_db_level(async_session, test_b
     with pytest.raises(IntegrityError):
         await async_session.commit()
     await async_session.rollback()
+
+
+@pytest.mark.asyncio
+async def test_weights_named_even_if_offspring_user_differs(async_session, test_breeder, test_breeding,
+                                                            storage_root, tmp_path):
+    other = User(email="helper@example.com", hashed_password="x", name="Helper", is_active=True, is_breeder=True)
+    async_session.add(other)
+    await async_session.flush()
+    pup = Offspring(breeding_id=test_breeding.id, user_id=other.id, name="Pebble", gender="Female",
+                    date_of_birth=date(2024, 3, 1), status="Available")
+    async_session.add(pup)
+    await async_session.flush()
+    async_session.add(OffspringWeight(offspring_id=pup.id, breeding_id=test_breeding.id, weighing_id=uuid.uuid4(),
+                                      weight=Decimal("300"), unit="g",
+                                      measured_at=datetime(2024, 3, 2, tzinfo=timezone.utc)))
+    await async_session.commit()
+
+    zf, _ = await _build(async_session, test_breeder, storage_root, tmp_path)
+    assert [w["offspring"] for w in _read_csv(zf, "offspring_weights.csv")] == ["Pebble"]

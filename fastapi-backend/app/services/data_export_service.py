@@ -187,7 +187,14 @@ async def collect_export_data(session: AsyncSession, user_id: uuid.UUID) -> Expo
         [_row(o, cols) + [breed_names.get(o.breed_id), pet_names.get(o.father_id), pet_names.get(o.mother_id)]
          for o in offspring],
     )
-    pup_names = {o.id: o.name for o in offspring}
+    # Names by litter, not by Offspring.user_id: every weight row of the breeder's litters gets its name
+    weighed_ids = {w.offspring_id for w in weights}
+    pup_names: dict = {}
+    if weighed_ids:
+        rows = (await session.execute(
+            select(Offspring.id, Offspring.name).where(Offspring.id.in_(weighed_ids))
+        )).all()
+        pup_names = {r.id: r.name for r in rows}
     cols = _columns(OffspringWeight)
     data.tables["offspring_weights.csv"] = (
         cols + ["offspring"], [_row(w, cols) + [pup_names.get(w.offspring_id)] for w in weights]

@@ -57,8 +57,8 @@ class WeightChange:
 
 
 def _sort_key(p: WeightPoint):
-    # created_at breaks ties between two weighings at the same instant
-    return (p.measured_at, p.created_at or datetime.min.replace(tzinfo=p.measured_at.tzinfo))
+    # created_at, then id, break ties between two weighings at the same instant
+    return (p.measured_at, p.created_at or datetime.min.replace(tzinfo=p.measured_at.tzinfo), str(p.id))
 
 
 def change(current: WeightPoint, previous: Optional[WeightPoint]) -> WeightChange:

@@ -143,6 +143,12 @@ async def test_only_litter_owner(unauthenticated_client, async_session, litter, 
     assert (await c.delete(f"/api/offspring-weights/{entry_id}", headers=other)).status_code == 404
     assert (await c.delete(f"/api/breedings/{b.id}/weighings/{created['weighing_id']}",
                            headers=other)).status_code == 404
+    assert (await c.patch(f"/api/breedings/{b.id}/weighings/{created['weighing_id']}", headers=other,
+                          json={"measured_at": _ts(1)})).status_code == 404
+    # Nothing changed for the owner
+    log = (await c.get(f"/api/breedings/{b.id}/weights", headers=hb)).json()
+    assert [e["id"] for w in log["weighings"] for e in w["entries"]] == [entry_id]
+    assert log["weighings"][0]["measured_at"] == created["measured_at"]
 
     seeker = await _auth(c, test_pet_seeker)
     assert (await c.get(f"/api/breedings/{b.id}/weights", headers=seeker)).status_code == 403

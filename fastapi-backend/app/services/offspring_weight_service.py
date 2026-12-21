@@ -126,7 +126,7 @@ class OffspringWeightService:
             ))
         weighings.sort(key=lambda w: (w.measured_at, max(e.created_at for e in w.entries)), reverse=True)
 
-        latest: dict[uuid.UUID, OffspringWeight] = {}
+        latest: dict[uuid.UUID, uuid.UUID] = {}  # offspring id -> its newest entry id
         for p in rules.history([_point(e) for e in entries]):
             latest[p.offspring_id] = p.id
         by_id = {e.id: e for e in entries}
