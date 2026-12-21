@@ -42,9 +42,12 @@ class WeighingCreate(BaseModel):
 
 
 class WeightEntryUpdate(BaseModel):
-    """Correct one entry. Omitted fields stay as they are."""
+    """Correct one entry. Omitted fields stay as they are.
+
+    The unit belongs to the whole weighing: ``unit`` may only repeat the entry's current unit.
+    """
     weight: Optional[Decimal] = Field(None, gt=0, max_digits=10, decimal_places=3)
-    unit: Optional[WeightUnit] = None
+    unit: Optional[WeightUnit] = Field(None, description="Must equal the weighing's unit if sent")
     note: Optional[str] = Field(None, max_length=NOTE_MAX)
 
 

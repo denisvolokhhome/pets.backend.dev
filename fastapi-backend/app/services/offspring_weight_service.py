@@ -216,9 +216,11 @@ class OffspringWeightService:
         entry = await self._owned_entry(db, breeder, entry_id)
         fields = data.model_fields_set
         weight = data.weight if "weight" in fields and data.weight is not None else Decimal(entry.weight)
-        unit = data.unit if "unit" in fields and data.unit is not None else entry.unit
-        _check_weight(weight, unit)
-        entry.weight, entry.unit = weight, unit
+        # One weighing, one unit: an entry is corrected in the unit its weighing was taken in
+        if data.unit is not None and data.unit != entry.unit:
+            raise _unprocessable(f"This weighing is recorded in {entry.unit}; enter the weight in {entry.unit}")
+        _check_weight(weight, entry.unit)
+        entry.weight = weight
         if "note" in fields:
             entry.note = _clean(data.note)
         await db.commit()
