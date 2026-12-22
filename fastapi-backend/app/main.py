@@ -27,6 +27,7 @@ from app.routers import waitlist
 from app.routers import litter_applications, heat_cycles
 from app.routers import offspring_weights
 from app.routers import mobile_signin
+from app.routers import search_alerts
 from app.routers import documents, exports
 
 # Configure logging
@@ -150,12 +151,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             print(f"⚠ Data export sweep failed: {exc}")
     if settings.planner_reminders_enabled and os.environ.get("TESTING") != "1":
         reminder_task = start_reminder_loop(settings.planner_reminder_interval_seconds)
+    # Saved search alert digests (never under tests)
+    from app.services.search_alert_service import start_search_alert_loop, stop_search_alert_loop
+    search_alert_task = None
+    if settings.enable_search_alerts and os.environ.get("TESTING") != "1":
+        search_alert_task = start_search_alert_loop(settings.search_alert_interval_seconds)
 
     yield
 
     # Shutdown
     if reminder_task is not None:
         await stop_reminder_loop(reminder_task)
+    if search_alert_task is not None:
+        await stop_search_alert_loop(search_alert_task)
     if photo_copy_task is not None and not photo_copy_task.done():
         photo_copy_task.cancel()  # resumes on the next start (copies are idempotent)
     print(f"✓ Application shutdown: {settings.app_name}")
@@ -377,6 +385,7 @@ app.include_router(breedings.router, tags=["breedings"])
 app.include_router(locations.router, tags=["locations"])
 app.include_router(geocoding.router, tags=["geocoding"])
 app.include_router(search.router, tags=["search"])
+app.include_router(search_alerts.router)
 app.include_router(messages.router, tags=["messages"])
 app.include_router(offsprings.router, tags=["offsprings"])
 app.include_router(favorites.router, tags=["favorites"])

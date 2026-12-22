@@ -1,10 +1,10 @@
 """Offspring model for managing individual animals from litters."""
-from datetime import datetime, date
+from datetime import datetime, date, timezone
 from typing import Optional, TYPE_CHECKING
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import String, Text, Boolean, Integer, Date, DateTime, Numeric, ForeignKey, func, select
+from sqlalchemy import event, inspect, String, Text, Boolean, Integer, Date, DateTime, Numeric, ForeignKey, func, select
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship, column_property
 from sqlalchemy.ext.hybrid import hybrid_property
@@ -124,6 +124,15 @@ class Offspring(Base):
         index=True
     )
 
+    # When the offspring last became visible to seekers (Available and published);
+    # set by the mapper events below. Search alerts only announce offspring
+    # listed after the alert was created.
+    listed_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        index=True
+    )
+
     # Timestamps
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -229,3 +238,32 @@ class Offspring(Base):
         except AttributeError:
             # Fallback if attributes aren't loaded
             return f"<Offspring(detached)>"
+
+
+def _is_listed(status: Optional[str], is_published: Optional[bool]) -> bool:
+    # Column defaults (status "Available", unpublished) apply when unset on insert.
+    return (status or "Available") == "Available" and bool(is_published)
+
+
+@event.listens_for(Offspring, "before_insert")
+def _stamp_listed_on_insert(mapper, connection, target: Offspring) -> None:
+    if _is_listed(target.status, target.is_published):
+        target.listed_at = datetime.now(timezone.utc)
+
+
+@event.listens_for(Offspring, "before_update")
+def _stamp_listed_on_update(mapper, connection, target: Offspring) -> None:
+    """Stamp listed_at when an ORM update makes the offspring Available and published.
+
+    Bulk `update(Offspring)` statements bypass this and must set listed_at
+    themselves (see services/offspring_reservation.release_offspring).
+    """
+    state = inspect(target)
+    status_hist = state.attrs.status.history
+    published_hist = state.attrs.is_published.history
+    if not (status_hist.has_changes() or published_hist.has_changes()):
+        return
+    old_status = status_hist.deleted[0] if status_hist.deleted else target.status
+    old_published = published_hist.deleted[0] if published_hist.deleted else target.is_published
+    if _is_listed(target.status, target.is_published) and not _is_listed(old_status, old_published):
+        target.listed_at = datetime.now(timezone.utc)

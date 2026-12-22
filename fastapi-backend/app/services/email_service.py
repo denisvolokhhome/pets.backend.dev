@@ -43,6 +43,7 @@ class EmailService:
         subject: str,
         html: str,
         text: Optional[str] = None,
+        headers: Optional[dict[str, str]] = None,
     ) -> bool:
         """
         Send an email. Returns True on success, False on failure.
@@ -52,6 +53,7 @@ class EmailService:
             subject: Email subject line
             html: HTML body content
             text: Optional plain-text fallback
+            headers: Optional extra headers (e.g. List-Unsubscribe)
         """
         if not self.is_configured:
             logger.warning("SMTP not configured — email not sent to %s", to)
@@ -61,6 +63,8 @@ class EmailService:
         msg["From"] = f"{self.from_name} <{self.from_email}>"
         msg["To"] = to
         msg["Subject"] = subject
+        for name, value in (headers or {}).items():
+            msg[name] = value
 
         if text:
             msg.attach(MIMEText(text, "plain"))

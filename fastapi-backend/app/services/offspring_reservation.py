@@ -12,6 +12,7 @@ can edit a puppy's status by hand. So a puppy can't be given to a second family,
 and undoing one family's assignment never frees a puppy someone else now holds.
 """
 import uuid
+from datetime import datetime, timezone
 from typing import Optional
 
 from sqlalchemy import and_, exists, select, update
@@ -74,6 +75,8 @@ async def release_offspring(db: AsyncSession, *, offspring_id: uuid.UUID, breede
             ~_held_by_someone(except_application=releasing_application,
                               except_waitlist_entry=releasing_waitlist_entry),
         )
-        .values(status=AVAILABLE)
+        # Back on the market: search alerts treat it as newly listed (bulk
+        # updates skip the Offspring mapper events that normally stamp this).
+        .values(status=AVAILABLE, listed_at=datetime.now(timezone.utc))
         .execution_options(synchronize_session=False)
     )

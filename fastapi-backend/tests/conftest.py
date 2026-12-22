@@ -18,6 +18,8 @@ os.environ['ENABLE_SERVICE_PROVIDERS'] = 'true'
 # Same for paid plans: the suite tests real limits/checkout; the flag-off
 # behavior is covered by tests/integration/test_billing_flag.py.
 os.environ['ENABLE_BILLING'] = 'true'
+# Saved search alerts: flag-off behavior is covered in test_search_alerts_api.py.
+os.environ['ENABLE_SEARCH_ALERTS'] = 'true'
 # Uploads go to an in-memory object store; the suite never needs RustFS.
 os.environ['OBJECT_STORAGE'] = 'memory'
 
