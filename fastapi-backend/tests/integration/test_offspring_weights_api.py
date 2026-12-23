@@ -170,7 +170,9 @@ async def test_correct_move_and_delete(unauthenticated_client, litter, hb):
     r = await c.patch(f"/api/offspring-weights/{entry['id']}", headers=hb, json={"weight": 450, "note": "re-weighed"})
     assert r.status_code == 200 and r.json()["delta_grams"] == 50.0 and r.json()["note"] == "re-weighed"
     assert (await c.patch(f"/api/offspring-weights/{entry['id']}", headers=hb,
-                          json={"unit": "kg"})).status_code == 422  # 450 kg is not a puppy
+                          json={"weight": 4500})).status_code == 200
+    assert (await c.patch(f"/api/offspring-weights/{entry['id']}", headers=hb,
+                          json={"weight": 450, "unit": "g"})).status_code == 200  # same unit is fine
 
     # Move the first weighing after the second: deltas follow time order
     r = await c.patch(f"/api/breedings/{b.id}/weighings/{w1['weighing_id']}", headers=hb,
@@ -184,3 +186,24 @@ async def test_correct_move_and_delete(unauthenticated_client, litter, hb):
     assert (await c.delete(f"/api/offspring-weights/{entry['id']}", headers=hb)).status_code == 204
     log = (await c.get(f"/api/breedings/{b.id}/weights", headers=hb)).json()
     assert log["weighings"] == [] and all(o["latest"] is None for o in log["offspring"])
+
+
+@pytest.mark.asyncio
+async def test_one_weighing_keeps_one_unit(unauthenticated_client, litter, hb):
+    c = unauthenticated_client
+    b, (red, blue, _) = litter
+    w = (await c.post(f"/api/breedings/{b.id}/weighings", headers=hb, json={
+        "unit": "g", "entries": [{"offspring_id": str(red.id), "weight": 400},
+                                 {"offspring_id": str(blue.id), "weight": 380}]})).json()
+    red_entry = w["entries"][0]
+    r = await c.patch(f"/api/offspring-weights/{red_entry['id']}", headers=hb, json={"weight": "0.41", "unit": "kg"})
+    assert r.status_code == 422 and "recorded in g" in r.text
+    r = await c.patch(f"/api/offspring-weights/{red_entry['id']}", headers=hb, json={"unit": "kg"})
+    assert r.status_code == 422
+    log = (await c.get(f"/api/breedings/{b.id}/weights", headers=hb)).json()
+    assert {e["unit"] for e in log["weighings"][0]["entries"]} == {"g"}
+    assert log["weighings"][0]["entries"][0]["weight"] == 400
+    # 150 kg cap still applies to corrections
+    r = await c.patch(f"/api/offspring-weights/{red_entry['id']}", headers=hb, json={"weight": 200000})
+    assert r.status_code == 422
+
