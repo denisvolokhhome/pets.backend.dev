@@ -60,52 +60,27 @@ async def geocode_location_address(
     geocoding_service: GeocodingService
 ) -> None:
     """
-    Automatically geocode a location's address and set coordinates.
-    
-    Builds full address from location fields and attempts to geocode it.
-    If successful, updates the location's coordinates using PostGIS geometry.
-    Logs warnings if geocoding fails but doesn't raise exceptions.
-    
-    Args:
-        location: Location object to geocode
-        geocoding_service: Geocoding service instance
+    Set a location's coordinates from its address; never raises.
+
+    See ``GeocodingService.geocode_location``: US ZIPs resolve offline,
+    other addresses via Nominatim at city/postcode level. If no coordinates
+    come back, the location keeps whatever it had and is still saved.
     """
     try:
-        # Build full address string
-        address_parts = [location.address1]
-        if location.address2:
-            address_parts.append(location.address2)
-        address_parts.extend([
-            location.city,
-            location.state,
-            location.zipcode,
-            location.country
-        ])
-        full_address = ", ".join(address_parts)
-        
-        logger.info(f"Geocoding location address: {full_address}")
-        
-        # Try geocoding by ZIP code first (more reliable)
-        try:
-            coords = await geocoding_service.geocode_zip(location.zipcode)
-            location.set_coordinates(coords.latitude, coords.longitude)
-            logger.info(
-                f"Successfully geocoded location {location.id} by ZIP: "
-                f"{coords.latitude}, {coords.longitude}"
-            )
-        except Exception as zip_error:
-            logger.warning(
-                f"ZIP code geocoding failed for {location.zipcode}, "
-                f"will use default coordinates: {zip_error}"
-            )
-            # If ZIP geocoding fails, location will not have coordinates
-            # This is acceptable - location can still be created/updated
-            
-    except Exception as e:
-        logger.warning(
-            f"Failed to geocode location {location.id}: {e}. "
-            f"Location will be saved without coordinates."
+        coords = await geocoding_service.geocode_location(
+            zipcode=location.zipcode,
+            country=location.country,
+            city=location.city,
+            state=location.state,
         )
+    except Exception as e:
+        logger.warning(f"Geocoding unavailable for location {location.id}: {e}")
+        return
+    if coords is None:
+        logger.warning(f"No coordinates found for location {location.id}")
+        return
+    location.set_coordinates(coords.latitude, coords.longitude)
+    logger.info(f"Geocoded location {location.id}")
 
 
 @router.post("/", response_model=LocationRead, status_code=status.HTTP_201_CREATED)
@@ -123,7 +98,7 @@ async def create_location(
     
     **Automatic Geocoding:**
     - The system automatically converts the address to coordinates
-    - Uses ZIP code for accurate geocoding
+    - US addresses resolve from the ZIP code (offline ZIP table)
     - Coordinates are stored in PostGIS geometry column for spatial queries
     - If geocoding fails, location is still created but won't appear in map searches
     

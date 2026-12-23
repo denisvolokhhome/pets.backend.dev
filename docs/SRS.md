@@ -156,7 +156,7 @@ Each requirement is testable. **[flag]** marks a feature hidden behind a build-t
 - FR-OFF-3: Reserving an offspring for an applicant updates the application and the offspring status together.
 
 ### 4.6 Search
-- FR-SRCH-1: Map search: geocode a ZIP code (Nominatim, cached in Redis for 24 h), then find breeders within a radius of up to 100 miles (`ST_DWithin`), optionally by breed or animal kind.
+- FR-SRCH-1: Map search: geocode a ZIP code (offline GeoNames ZIP table bundled in the image), then find breeders within a radius of up to 100 miles (`ST_DWithin`), optionally by breed or animal kind.
 - FR-SRCH-2: Offspring search grouped by breeder.
 - FR-SRCH-3: Breed list and breed autocomplete. The breed list is read-only and cached for 5 minutes.
 
@@ -232,18 +232,12 @@ sequenceDiagram
     actor S as Seeker
     participant SPA
     participant API
-    participant R as Redis
-    participant N as Nominatim
     participant DB as Postgres
 
     S->>SPA: Enter ZIP and radius
     SPA->>API: GET /api/geocode/zip
-    API->>R: Cached coordinates?
-    alt cache miss
-        API->>N: Geocode (max 1 req/s)
-        API->>R: Cache for 24 h
-    end
-    API-->>SPA: latitude, longitude
+    API->>API: Look up the bundled ZIP table (no network)
+    API-->>SPA: latitude, longitude (404 for an unknown ZIP)
     SPA->>API: GET /api/search/breeders?lat&lon&radius
     API->>DB: ST_DWithin on published locations
     API-->>SPA: Breeders with available breeds
@@ -418,7 +412,7 @@ The frontend and the backend share no generated client. `breedly-administration/
 | --- | --- | --- |
 | Cloudflare | DNS, TLS, tunnel to the hosts, real client IP (`CF-Connecting-IP`) | Cloudflare account, `cloudflared` on each host |
 | Stripe | Subscriptions and payments [flag] | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET` |
-| Nominatim (OpenStreetMap) | ZIP and reverse geocoding, max 1 request/s, cached 24 h | `NOMINATIM_URL`, `GEOCODING_*` |
+| Nominatim (OpenStreetMap) | Fallback only: reverse geocoding outside the US, non-US location addresses; max 1 request/s, cached 24 h, 300 s cooldown after a refusal | `NOMINATIM_*`, `GEOCODING_*` |
 | SMTP provider | Welcome, verification, reset, notification emails | `SMTP_*` |
 | Google OAuth | Sign in with Google | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI` |
 | Sentry | Frontend error reporting | `environment.sentryDsn` |
@@ -555,7 +549,7 @@ Full list with defaults: `fastapi-backend/docs/ENVIRONMENT_VARIABLES.md` and `ap
 | Cache | `REDIS_URL` |
 | Storage | `STORAGE_PATH`, `STORAGE_URL`, `EXPORT_PATH`, `OBJECT_STORAGE`, `S3_ENDPOINT_URL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` |
 | Images | `MAX_IMAGE_SIZE_MB`, `ALLOWED_IMAGE_TYPES`, `IMAGE_MAX_WIDTH`, `IMAGE_MAX_HEIGHT`, `IMAGE_QUALITY` |
-| Geocoding | `NOMINATIM_URL`, `GEOCODING_USER_AGENT`, `GEOCODING_RATE_LIMIT`, `GEOCODING_CACHE_TTL` |
+| Geocoding | `NOMINATIM_URL`, `NOMINATIM_USER_AGENT`, `NOMINATIM_TIMEOUT_SECONDS`, `NOMINATIM_COOLDOWN_SECONDS`, `GEOCODING_RATE_LIMIT`, `GEOCODING_CACHE_TTL` |
 | Email | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`, `SMTP_FROM_NAME`, `SMTP_TLS` |
 | OAuth | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET`, `GOOGLE_OAUTH_REDIRECT_URI` |
 | Billing | `STRIPE_API_KEY`, `STRIPE_WEBHOOK_SECRET`, `BILLING_ENCRYPTION_KEY` |
