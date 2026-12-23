@@ -22,7 +22,8 @@ from app.models.location import Location
 from app.models.pet import Pet
 from app.models.user import User
 from app.schemas.pet import PetCreate, PetRead, PetUpdate
-from app.schemas.pet_image import ImageRotateRequest
+from app.models.pet_image import PetImage
+from app.schemas.pet_image import ImageRotateRequest, PetImageRead, PetImageReorderRequest
 from app.services.file_service import FileService
 
 
@@ -555,6 +556,82 @@ async def rotate_pet_image(
     await session.commit()
     await session.refresh(pet)
     return pet
+
+
+async def _get_own_pet(session: AsyncSession, user: User, pet_id: uuid.UUID) -> Pet:
+    pet = (await session.execute(
+        select(Pet).where(Pet.id == pet_id, Pet.user_id == user.id)
+    )).scalar_one_or_none()
+    if pet is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pet not found")
+    return pet
+
+
+def _make_main_image(pet: Pet, images: List[PetImage], main: PetImage) -> None:
+    """Mark ``main`` as the pet's only primary image and mirror it into the legacy fields."""
+    for img in images:
+        img.is_primary = img.id == main.id
+    pet.image_path = main.image_path
+    pet.image_file_name = main.image_file_name
+
+
+@router.put("/{pet_id}/images/reorder", response_model=List[PetImageRead])
+async def reorder_pet_images(
+    pet_id: uuid.UUID,
+    payload: PetImageReorderRequest,
+    user: User = Depends(require_breeder),
+    session: AsyncSession = Depends(get_async_session),
+) -> List[PetImage]:
+    """
+    Reorder a pet's images. ``image_ids`` must list every image of the pet exactly once;
+    the first one becomes the main (primary) photo.
+    """
+    pet = await _get_own_pet(session, user, pet_id)
+    images = {img.id: img for img in (await session.execute(
+        select(PetImage).where(PetImage.pet_id == pet_id)
+    )).scalars().all()}
+
+    ids = payload.image_ids
+    if len(ids) != len(set(ids)) or set(ids) != images.keys():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="image_ids must list every photo of this pet exactly once",
+        )
+    if not ids:
+        return []
+
+    ordered = [images[i] for i in ids]
+    for order, img in enumerate(ordered):
+        img.display_order = order
+    _make_main_image(pet, ordered, ordered[0])
+    await session.commit()
+
+    # updated_at is set server-side on UPDATE; reload it before serialising.
+    for img in ordered:
+        await session.refresh(img)
+    return ordered
+
+
+@router.put("/{pet_id}/image/{image_id}/primary", response_model=PetImageRead)
+async def set_primary_pet_image(
+    pet_id: uuid.UUID,
+    image_id: int,
+    user: User = Depends(require_breeder),
+    session: AsyncSession = Depends(get_async_session),
+) -> PetImage:
+    """Make one of the pet's images the main photo. ``display_order`` is left unchanged."""
+    pet = await _get_own_pet(session, user, pet_id)
+    images = (await session.execute(
+        select(PetImage).where(PetImage.pet_id == pet_id)
+    )).scalars().all()
+    main = next((img for img in images if img.id == image_id), None)
+    if main is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+
+    _make_main_image(pet, images, main)
+    await session.commit()
+    await session.refresh(main)
+    return main
 
 
 # ─── Pet Documents ───────────────────────────────────────────────────────────
