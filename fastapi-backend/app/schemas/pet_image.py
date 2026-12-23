@@ -1,7 +1,7 @@
 """Schemas for pet image operations."""
 import uuid
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, computed_field
 
@@ -40,6 +40,11 @@ class PetImageUpdate(BaseModel):
     """Schema for updating pet image."""
     display_order: Optional[int] = None
     is_primary: Optional[bool] = None
+
+
+class PetImageReorderRequest(BaseModel):
+    """New photo order; must list every image id of the pet exactly once."""
+    image_ids: List[int]
 
 
 class ImageRotateRequest(BaseModel):
