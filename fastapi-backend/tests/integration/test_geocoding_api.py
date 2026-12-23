@@ -12,16 +12,8 @@ from httpx import ASGITransport, AsyncClient
 
 from app.dependencies import get_redis, settings
 from app.main import app
-from app.services import geocoding_service as geo
 
 ORIGIN = settings.get_allowed_origins_list()[0]
-
-
-@pytest.fixture(autouse=True)
-def reset_guard():
-    geo.nominatim_guard.reset()
-    yield
-    geo.nominatim_guard.reset()
 
 
 @pytest.fixture
@@ -69,6 +61,12 @@ async def test_known_zip_resolves_while_nominatim_is_blocked(
     nominatim_blocked.assert_not_called()
 
 
+async def test_zip_plus_four_is_accepted(client):
+    response = await client.get("/api/geocode/zip", params={"zip": "59001-0123"})
+    assert response.status_code == 200
+    assert response.json()["latitude"] == 45.5154
+
+
 async def test_unknown_zip_is_404_with_cors(client, nominatim_blocked):
     response = await client.get("/api/geocode/zip", params={"zip": "00000"})
 
@@ -78,7 +76,7 @@ async def test_unknown_zip_is_404_with_cors(client, nominatim_blocked):
     nominatim_blocked.assert_not_called()
 
 
-@pytest.mark.parametrize("bad", ["1234", "abcde", "10001-1234"])
+@pytest.mark.parametrize("bad", ["1234", "abcde", "10001-12"])
 async def test_malformed_zip_is_422_with_cors(client, bad):
     response = await client.get("/api/geocode/zip", params={"zip": bad})
 

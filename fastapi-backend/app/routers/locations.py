@@ -25,7 +25,6 @@ from app.models.location import Location
 from app.models.user import User
 from app.schemas.location import LocationCreate, LocationRead, LocationUpdate
 from app.services.geocoding_service import GeocodingService
-from app.services.zip_table import normalize_us_zip
 
 logger = logging.getLogger(__name__)
 
@@ -56,9 +55,6 @@ def get_geocoding_service(
     return GeocodingService(settings, redis_client)
 
 
-_US_COUNTRY_NAMES = {"", "us", "usa", "u.s.", "u.s.a.", "united states", "united states of america"}
-
-
 async def geocode_location_address(
     location: Location,
     geocoding_service: GeocodingService
@@ -66,44 +62,25 @@ async def geocode_location_address(
     """
     Set a location's coordinates from its address; never raises.
 
-    US locations resolve from the ZIP code via the offline ZIP table (no
-    network). Locations outside the US, or whose postcode is not a US ZIP,
-    fall back to a free-text Nominatim lookup. If neither yields coordinates,
-    the location keeps whatever coordinates it had and is still saved.
-
-    Args:
-        location: Location object to geocode
-        geocoding_service: Geocoding service instance
+    See ``GeocodingService.geocode_location``: US ZIPs resolve offline,
+    other addresses via Nominatim at city/postcode level. If no coordinates
+    come back, the location keeps whatever it had and is still saved.
     """
     try:
-        country = (location.country or "").strip().lower()
-        us_zip = normalize_us_zip(location.zipcode)
-        if us_zip and country in _US_COUNTRY_NAMES:
-            try:
-                coords = await geocoding_service.geocode_zip(us_zip)
-            except HTTPException as e:
-                logger.warning(
-                    f"ZIP {location.zipcode} of location {location.id} not geocoded: {e.detail}"
-                )
-                return
-        else:
-            parts = [location.address1, location.address2, location.city,
-                     location.state, location.zipcode, location.country]
-            full_address = ", ".join(p for p in parts if p)
-            coords = await geocoding_service.geocode_address(full_address)
-            if coords is None:
-                logger.warning(f"No geocoding match for location {location.id}: {full_address}")
-                return
-
-        location.set_coordinates(coords.latitude, coords.longitude)
-        logger.info(
-            f"Geocoded location {location.id}: {coords.latitude}, {coords.longitude}"
+        coords = await geocoding_service.geocode_location(
+            zipcode=location.zipcode,
+            country=location.country,
+            city=location.city,
+            state=location.state,
         )
     except Exception as e:
-        logger.warning(
-            f"Failed to geocode location {location.id}: {e}. "
-            f"Location will be saved without new coordinates."
-        )
+        logger.warning(f"Geocoding unavailable for location {location.id}: {e}")
+        return
+    if coords is None:
+        logger.warning(f"No coordinates found for location {location.id}")
+        return
+    location.set_coordinates(coords.latitude, coords.longitude)
+    logger.info(f"Geocoded location {location.id}")
 
 
 @router.post("/", response_model=LocationRead, status_code=status.HTTP_201_CREATED)

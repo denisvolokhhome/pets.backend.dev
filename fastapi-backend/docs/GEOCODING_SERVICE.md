@@ -19,9 +19,15 @@ on breedly.us stopped working.
 | `GET /api/geocode/zip?zip=10001` | Offline ZIP table | never |
 | `GET /api/geocode/reverse` within 25 km of a US ZIP centroid | Offline ZIP table (nearest centroid) | never |
 | `GET /api/geocode/reverse` elsewhere | Nominatim `/reverse` | fallback |
-| Location create/update, US ZIP (`country` blank or USA/US/United States) | Offline ZIP table | never |
-| Location create/update, non-US or non-ZIP postcode | Nominatim `/search?q=<address>` | fallback |
+| Location create/update, US ZIP (`country` blank, USA/US/United States or a US territory) | Offline ZIP table | never |
+| Location create/update, non-US or non-ZIP postcode | Nominatim `/search?q=<city, state, postcode, country>` | fallback |
 | `scripts/geocode_existing_locations.py` | Offline ZIP table | never |
+
+Location geocoding never sends the street address: results stay at ZIP/city
+precision, as before, and a breeder's street does not leave the server.
+Reverse lookups near a land border (Windsor, Tijuana, ...) can return the
+nearest US ZIP rather than the foreign city; that is acceptable for a US-only
+breeder search and is what the 25 km cut-off trades for staying offline.
 
 Map search (`/api/search/*`) and search alerts take latitude/longitude from the
 client (which got them from `/api/geocode/zip`) and never geocode themselves.
@@ -34,7 +40,7 @@ client (which got them from `/api/geocode/zip`) and never geocode themselves.
 - Code: `app/services/zip_table.py` (pure, no I/O besides reading the file).
   Parsed once on first use (~0.5 s, run in a worker thread) and kept in memory
   (~17 MB). Exact lookup is a dict; reverse lookup uses a 1°×1° grid index.
-- Accepts `12345` and `12345-6789`; the router itself only accepts 5 digits.
+- Accepts `12345` and `12345-6789` (only the first five digits are looked up).
 - Why a bundled file rather than a DB table via Alembic: the data is static,
   read-only reference data that ships with the code; a file needs no migration
   (the hotfix to master stays independent of develop's migration chain), no
@@ -45,6 +51,7 @@ client (which got them from `/api/geocode/zip`) and never geocode themselves.
 | Case | Status | Body |
 |------|--------|------|
 | Known ZIP | 200 | `{"latitude": 40.7484, "longitude": -73.9967}` |
+| ZIP+4 (`10001-1234`) | 200 | same as `10001` |
 | Malformed ZIP | 422 | `{"detail": [...], "error_code": "VALIDATION_ERROR"}` |
 | ZIP not in table | 404 | `{"detail": "ZIP code 00000 not found", "error_code": "NOT_FOUND"}` |
 
@@ -58,13 +65,18 @@ All calls go through `NominatimClient`:
 
 - **User-Agent:** `NOMINATIM_USER_AGENT`, default `Breedly/1.0 (+https://breedly.us)`.
 - **Rate limit:** `GEOCODING_RATE_LIMIT` (≤ 1.0) requests per second for the whole
-  process (module-level guard, since the service is built per request). A request
-  that would wait more than 2 s for a slot gets a 503 instead of queueing.
+  deployment: each uvicorn worker takes `1/WEB_CONCURRENCY` of it (module-level
+  guard, since the service is built per request). A request that would wait more
+  than 2 s for a slot gets a 503 instead of queueing.
 - **Cache:** Redis, `GEOCODING_CACHE_TTL` (24 h), keys `geocode:reverse:<lat>:<lon>`
-  (4 decimals) and `geocode:address:<query>`. Empty results are cached too.
+  (4 decimals) and `geocode:address:<query>` (query capped at 200 chars). Empty
+  results are cached too. httpx request logging is raised to WARNING so query
+  strings (coordinates, addresses) are not logged.
 - **Timeout:** `NOMINATIM_TIMEOUT_SECONDS` (3 s).
-- **Cooldown:** after any refusal (403/429/629/5xx), timeout, network error or
-  non-JSON body, Nominatim is skipped for `NOMINATIM_COOLDOWN_SECONDS` (300 s).
+- **Cooldown:** after a refusal (403/429/629/5xx), timeout, network error or
+  non-JSON body, Nominatim is skipped for `NOMINATIM_COOLDOWN_SECONDS` (300 s), per
+  worker. Other 4xx reject one query only: no cooldown, treated as "no result"
+  (reverse geocoding then answers 404, as it does for `{"error": "Unable to geocode"}`).
 - **Errors:** always `503 {"detail": "Location lookup is temporarily unavailable...",
   "error_code": "HTTP_503"}` with `Retry-After`. Never 502/504: Cloudflare swaps
   those for its own page, which has no CORS headers. Location create/update never
