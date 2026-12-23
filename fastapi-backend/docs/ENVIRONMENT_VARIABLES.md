@@ -241,7 +241,7 @@ GEOCODING_RATE_LIMIT=1.0
 
 **Notes:**
 - Capped at 1.0 (Nominatim usage policy: "absolute maximum of 1 request per second")
-- Enforced process-wide; requests that would wait more than 2 s for a slot get a 503
+- Shared by all uvicorn workers (each gets `1/WEB_CONCURRENCY`); requests that would wait more than 2 s for a slot get a 503
 - Violations may result in IP blocking
 
 ---

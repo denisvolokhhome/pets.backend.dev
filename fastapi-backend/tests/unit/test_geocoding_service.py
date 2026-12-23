@@ -34,13 +34,6 @@ def mock_redis():
     return redis_mock
 
 
-@pytest.fixture(autouse=True)
-def reset_guard():
-    geo.nominatim_guard.reset()
-    yield
-    geo.nominatim_guard.reset()
-
-
 @pytest.fixture
 def no_network():
     """Fail the test if anything tries to reach Nominatim."""
@@ -160,6 +153,25 @@ class TestReverseGeocode:
 
 
 class TestNominatimFailures:
+    @pytest.mark.parametrize("status", [400, 404])
+    async def test_query_rejection_does_not_pause_nominatim(
+        self, mock_settings, nominatim, status
+    ):
+        _, client = nominatim(status=status, json={})
+
+        for _ in range(2):
+            with pytest.raises(HTTPException) as exc_info:
+                await GeocodingService(mock_settings).reverse_geocode(*LONDON)
+            assert exc_info.value.status_code == 404
+
+        assert client.get.call_count == 2
+
+    async def test_unable_to_geocode_is_404(self, mock_settings, nominatim):
+        nominatim(json={"error": "Unable to geocode"})
+        with pytest.raises(HTTPException) as exc_info:
+            await GeocodingService(mock_settings).reverse_geocode(*LONDON)
+        assert exc_info.value.status_code == 404
+
     @pytest.mark.parametrize("status", [403, 429, 500, 503, 629])
     async def test_refusal_becomes_503_with_retry_after(self, mock_settings, nominatim, status):
         nominatim(status=status, json={})
@@ -221,6 +233,15 @@ class TestRateLimit:
         assert guard.reserve(1.0) == pytest.approx(1.0, abs=0.05)
         assert guard.reserve(1.0) == pytest.approx(2.0, abs=0.05)
 
+    async def test_rate_is_split_across_workers(self, mock_settings, nominatim, monkeypatch):
+        monkeypatch.setenv("WEB_CONCURRENCY", "2")
+        nominatim(json={"address": {"city": "London"}})
+
+        await GeocodingService(mock_settings).reverse_geocode(*LONDON)
+
+        # 1 req/s over 2 workers: this worker's next slot is 2 s away.
+        assert geo.nominatim_guard.next_slot - geo.time.monotonic() == pytest.approx(2.0, abs=0.1)
+
     def test_full_queue_raises_instead_of_waiting(self):
         guard = geo._NominatimGuard()
         for _ in range(3):
@@ -229,21 +250,66 @@ class TestRateLimit:
             guard.reserve(1.0)
 
 
-class TestGeocodeAddress:
-    async def test_match(self, mock_settings, nominatim):
+class TestGeocodeLocation:
+    @pytest.mark.parametrize(
+        "country", ["USA", "United States", "us", " U.S.A. ", "Puerto Rico", "", None]
+    )
+    async def test_us_location_uses_zip_table(self, mock_settings, no_network, country):
+        result = await GeocodingService(mock_settings).geocode_location(
+            zipcode="10001-1234", country=country
+        )
+        assert result == Coordinates(latitude=40.7484, longitude=-73.9967)
+
+    async def test_unknown_us_zip_is_none_without_network(self, mock_settings, no_network):
+        result = await GeocodingService(mock_settings).geocode_location(
+            zipcode="00000", country="USA"
+        )
+        assert result is None
+
+    async def test_non_us_location_queries_city_level_only(self, mock_settings, nominatim):
         _, client = nominatim(json=[{"lat": "52.52", "lon": "13.405"}])
 
-        result = await GeocodingService(mock_settings).geocode_address(
-            "Unter den Linden 1,  Berlin, Germany"
+        result = await GeocodingService(mock_settings).geocode_location(
+            zipcode="10115", country="Germany", city=" Berlin ", state=None
         )
 
         assert result == Coordinates(latitude=52.52, longitude=13.405)
         _, kwargs = client.get.call_args
-        assert kwargs["params"]["q"] == "Unter den Linden 1, Berlin, Germany"
+        assert kwargs["params"]["q"] == "Berlin, 10115, Germany"
+
+    async def test_us_location_without_zip_falls_back(self, mock_settings, nominatim):
+        _, client = nominatim(json=[{"lat": "40.7", "lon": "-74.0"}])
+
+        await GeocodingService(mock_settings).geocode_location(
+            zipcode="N/A", country="USA", city="New York", state="NY"
+        )
+
+        assert client.get.call_args.kwargs["params"]["q"] == "New York, NY, N/A, USA"
 
     async def test_no_match_is_none(self, mock_settings, nominatim):
         nominatim(json=[])
-        assert await GeocodingService(mock_settings).geocode_address("nowhere") is None
+        result = await GeocodingService(mock_settings).geocode_location(
+            zipcode="M5V 3L9", country="Canada", city="Toronto"
+        )
+        assert result is None
 
-    async def test_blank_query_skips_network(self, mock_settings, no_network):
-        assert await GeocodingService(mock_settings).geocode_address("  ") is None
+    async def test_query_is_capped(self, mock_settings, nominatim):
+        _, client = nominatim(json=[])
+        await GeocodingService(mock_settings).geocode_location(
+            zipcode=None, country="Germany", city="x" * 1000
+        )
+        assert len(client.get.call_args.kwargs["params"]["q"]) == geo._MAX_QUERY_LENGTH
+
+    async def test_nothing_to_query_skips_network(self, mock_settings, no_network):
+        result = await GeocodingService(mock_settings).geocode_location(
+            zipcode=None, country=" "
+        )
+        assert result is None
+
+    async def test_nominatim_down_is_503(self, mock_settings, nominatim):
+        nominatim(status=629, json={})
+        with pytest.raises(HTTPException) as exc_info:
+            await GeocodingService(mock_settings).geocode_location(
+                zipcode="10115", country="Germany", city="Berlin"
+            )
+        assert exc_info.value.status_code == 503

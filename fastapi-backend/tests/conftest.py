@@ -61,6 +61,10 @@ def setup_test_env() -> Generator[None, None, None]:
     from app.middleware.rate_limiter import rate_limiter
     rate_limiter.requests.clear()
 
+    # Nominatim rate-limit slots and cooldown are process-wide too
+    from app.services.geocoding_service import nominatim_guard
+    nominatim_guard.reset()
+
     # The breed list is cached in-process; tests write breeds straight to the DB
     from app.routers.breeds import clear_breed_list_cache
     clear_breed_list_cache()

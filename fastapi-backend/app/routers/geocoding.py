@@ -41,7 +41,8 @@ def get_geocoding_service(
     Answered from a bundled offline ZIP table (GeoNames, CC BY 4.0) covering the
     50 states, DC and the US territories; no external service is called.
     
-    A malformed ZIP returns 422, a ZIP that is not in the table returns 404.
+    ZIP+4 is accepted. A malformed ZIP returns 422, a ZIP that is not in the
+    table returns 404.
     """,
     responses={
         200: {
@@ -70,8 +71,8 @@ def get_geocoding_service(
 async def geocode_zip(
     zip: str = Query(
         ...,
-        pattern=r"^\d{5}$",
-        description="5-digit US ZIP code",
+        pattern=r"^\d{5}(-\d{4})?$",
+        description="5-digit US ZIP code (ZIP+4 accepted)",
         examples=["10001"]
     ),
     geocoding_service: GeocodingService = Depends(get_geocoding_service)
@@ -99,8 +100,8 @@ async def geocode_zip(
     
     Points within 25 km of a US ZIP centroid are answered offline with that ZIP.
     Anything else falls back to Nominatim (rate limited to 1 request per second
-    process-wide, cached for 24 hours); if Nominatim is unavailable the endpoint
-    returns 503 with a Retry-After header.
+    across workers, cached for 24 hours). No match returns 404; if Nominatim is
+    unavailable the endpoint returns 503 with a Retry-After header.
     """,
     responses={
         200: {
