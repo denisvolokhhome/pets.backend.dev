@@ -25,6 +25,7 @@ from app.models.location import Location
 from app.models.user import User
 from app.schemas.location import LocationCreate, LocationRead, LocationUpdate
 from app.services.geocoding_service import GeocodingService
+from app.services.zip_table import normalize_us_zip
 
 logger = logging.getLogger(__name__)
 
@@ -55,56 +56,53 @@ def get_geocoding_service(
     return GeocodingService(settings, redis_client)
 
 
+_US_COUNTRY_NAMES = {"", "us", "usa", "u.s.", "u.s.a.", "united states", "united states of america"}
+
+
 async def geocode_location_address(
     location: Location,
     geocoding_service: GeocodingService
 ) -> None:
     """
-    Automatically geocode a location's address and set coordinates.
-    
-    Builds full address from location fields and attempts to geocode it.
-    If successful, updates the location's coordinates using PostGIS geometry.
-    Logs warnings if geocoding fails but doesn't raise exceptions.
-    
+    Set a location's coordinates from its address; never raises.
+
+    US locations resolve from the ZIP code via the offline ZIP table (no
+    network). Locations outside the US, or whose postcode is not a US ZIP,
+    fall back to a free-text Nominatim lookup. If neither yields coordinates,
+    the location keeps whatever coordinates it had and is still saved.
+
     Args:
         location: Location object to geocode
         geocoding_service: Geocoding service instance
     """
     try:
-        # Build full address string
-        address_parts = [location.address1]
-        if location.address2:
-            address_parts.append(location.address2)
-        address_parts.extend([
-            location.city,
-            location.state,
-            location.zipcode,
-            location.country
-        ])
-        full_address = ", ".join(address_parts)
-        
-        logger.info(f"Geocoding location address: {full_address}")
-        
-        # Try geocoding by ZIP code first (more reliable)
-        try:
-            coords = await geocoding_service.geocode_zip(location.zipcode)
-            location.set_coordinates(coords.latitude, coords.longitude)
-            logger.info(
-                f"Successfully geocoded location {location.id} by ZIP: "
-                f"{coords.latitude}, {coords.longitude}"
-            )
-        except Exception as zip_error:
-            logger.warning(
-                f"ZIP code geocoding failed for {location.zipcode}, "
-                f"will use default coordinates: {zip_error}"
-            )
-            # If ZIP geocoding fails, location will not have coordinates
-            # This is acceptable - location can still be created/updated
-            
+        country = (location.country or "").strip().lower()
+        us_zip = normalize_us_zip(location.zipcode)
+        if us_zip and country in _US_COUNTRY_NAMES:
+            try:
+                coords = await geocoding_service.geocode_zip(us_zip)
+            except HTTPException as e:
+                logger.warning(
+                    f"ZIP {location.zipcode} of location {location.id} not geocoded: {e.detail}"
+                )
+                return
+        else:
+            parts = [location.address1, location.address2, location.city,
+                     location.state, location.zipcode, location.country]
+            full_address = ", ".join(p for p in parts if p)
+            coords = await geocoding_service.geocode_address(full_address)
+            if coords is None:
+                logger.warning(f"No geocoding match for location {location.id}: {full_address}")
+                return
+
+        location.set_coordinates(coords.latitude, coords.longitude)
+        logger.info(
+            f"Geocoded location {location.id}: {coords.latitude}, {coords.longitude}"
+        )
     except Exception as e:
         logger.warning(
             f"Failed to geocode location {location.id}: {e}. "
-            f"Location will be saved without coordinates."
+            f"Location will be saved without new coordinates."
         )
 
 
@@ -123,7 +121,7 @@ async def create_location(
     
     **Automatic Geocoding:**
     - The system automatically converts the address to coordinates
-    - Uses ZIP code for accurate geocoding
+    - US addresses resolve from the ZIP code (offline ZIP table)
     - Coordinates are stored in PostGIS geometry column for spatial queries
     - If geocoding fails, location is still created but won't appear in map searches
     
