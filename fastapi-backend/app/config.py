@@ -119,19 +119,34 @@ class Settings(BaseSettings):
     )
 
     # Geocoding Configuration
+    # US ZIP codes resolve offline from app/data/us_zip_codes.csv.gz; Nominatim
+    # is only a fallback (reverse lookups outside the US, non-US addresses).
     nominatim_url: str = Field(
         default="https://nominatim.openstreetmap.org",
         description="Nominatim geocoding service URL"
     )
-    geocoding_user_agent: str = Field(
-        default="BreedyPetSearch/1.0",
-        description="User agent for geocoding requests"
+    nominatim_user_agent: str = Field(
+        default="Breedly/1.0 (+https://breedly.us)",
+        description="User-Agent sent to Nominatim. Its usage policy requires one that "
+                    "identifies the application and a way to contact it."
+    )
+    nominatim_timeout_seconds: float = Field(
+        default=3.0,
+        ge=0.5,
+        le=10.0,
+        description="Timeout for one Nominatim request"
+    )
+    nominatim_cooldown_seconds: int = Field(
+        default=300,
+        ge=0,
+        le=3600,
+        description="After Nominatim refuses or fails a request, skip it for this long"
     )
     geocoding_rate_limit: float = Field(
         default=1.0,
         ge=0.1,
-        le=10.0,
-        description="Geocoding rate limit (requests per second)"
+        le=1.0,
+        description="Nominatim requests per second, process-wide (its policy allows at most 1)"
     )
     geocoding_cache_ttl: int = Field(
         default=86400,
