@@ -20,9 +20,10 @@ from app.dependencies import current_active_user, optional_current_user, require
 from app.models.breeding import Breeding
 from app.models.location import Location
 from app.models.pet import Pet
+from app.models.pet_image import PetImage
 from app.models.user import User
 from app.schemas.pet import PetCreate, PetRead, PetUpdate
-from app.schemas.pet_image import ImageRotateRequest
+from app.schemas.pet_image import ImageRotateRequest, PetImageRead, PetImageReorderRequest
 from app.services.file_service import FileService
 
 
@@ -47,6 +48,15 @@ def get_file_service() -> FileService:
 PRIVATE_PET_FIELDS = (
     "microchip", "vaccination", "health_certificate", "deworming", "birth_certificate", "location_id",
 )
+
+
+async def _get_own_pet(session: AsyncSession, user: User, pet_id: uuid.UUID) -> Pet:
+    pet = (await session.execute(
+        select(Pet).where(Pet.id == pet_id, Pet.user_id == user.id)
+    )).scalar_one_or_none()
+    if pet is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pet not found")
+    return pet
 
 
 async def _ensure_own_references(session: AsyncSession, user: User, data: dict) -> None:
@@ -324,17 +334,8 @@ async def update_pet(
     The pet must be owned by the authenticated user.
     Only provided fields will be updated.
     """
-    # Fetch the pet
-    query = select(Pet).where(Pet.id == pet_id, Pet.user_id == user.id)
-    result = await session.execute(query)
-    pet = result.scalar_one_or_none()
-    
-    if pet is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Pet not found"
-        )
-    
+    pet = await _get_own_pet(session, user, pet_id)
+
     # Update fields that were provided
     update_data = pet_update.model_dump(exclude_unset=True)
     await _ensure_own_references(session, user, update_data)
@@ -359,17 +360,8 @@ async def delete_pet(
     The pet must be owned by the authenticated user.
     This sets is_deleted=True but keeps the record in the database.
     """
-    # Fetch the pet
-    query = select(Pet).where(Pet.id == pet_id, Pet.user_id == user.id)
-    result = await session.execute(query)
-    pet = result.scalar_one_or_none()
-    
-    if pet is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Pet not found"
-        )
-    
+    pet = await _get_own_pet(session, user, pet_id)
+
     # Soft delete
     pet.is_deleted = True
     await session.commit()
@@ -391,19 +383,8 @@ async def upload_pet_image(
     The image will be processed, resized if needed, and stored.
     Supports multiple images - each upload adds a new image to the pet.
     """
-    from app.models.pet_image import PetImage
-    
-    # Fetch the pet
-    query = select(Pet).where(Pet.id == pet_id, Pet.user_id == user.id)
-    result = await session.execute(query)
-    pet = result.scalar_one_or_none()
-    
-    if pet is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Pet not found"
-        )
-    
+    pet = await _get_own_pet(session, user, pet_id)
+
     # Check if pet already has 5 images (max limit)
     if len(pet.images) >= 5:
         raise HTTPException(
@@ -459,19 +440,8 @@ async def delete_pet_image(
     The pet must be owned by the authenticated user.
     If the deleted image was primary, the first remaining image becomes primary.
     """
-    from app.models.pet_image import PetImage
-    
-    # Fetch the pet
-    query = select(Pet).where(Pet.id == pet_id, Pet.user_id == user.id)
-    result = await session.execute(query)
-    pet = result.scalar_one_or_none()
-    
-    if pet is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Pet not found"
-        )
-    
+    pet = await _get_own_pet(session, user, pet_id)
+
     # Fetch the image
     image_query = select(PetImage).where(
         PetImage.id == image_id,
@@ -527,13 +497,7 @@ async def rotate_pet_image(
     file_service: FileService = Depends(get_file_service),
 ) -> Pet:
     """Rotate one of the breeder's pet images clockwise by 90/180/270 degrees."""
-    from app.models.pet_image import PetImage
-
-    pet = (await session.execute(
-        select(Pet).where(Pet.id == pet_id, Pet.user_id == user.id)
-    )).scalar_one_or_none()
-    if pet is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Pet not found")
+    pet = await _get_own_pet(session, user, pet_id)
 
     pet_image = (await session.execute(
         select(PetImage).where(PetImage.id == image_id, PetImage.pet_id == pet_id)
@@ -555,6 +519,73 @@ async def rotate_pet_image(
     await session.commit()
     await session.refresh(pet)
     return pet
+
+
+def _set_primary_image(pet: Pet, images: List[PetImage], main: PetImage) -> None:
+    """Mark ``main`` as the pet's only primary image and mirror it into the legacy fields."""
+    for img in images:
+        img.is_primary = img.id == main.id
+    pet.image_path = main.image_path
+    pet.image_file_name = main.image_file_name
+
+
+@router.put("/{pet_id}/images/reorder", response_model=List[PetImageRead])
+async def reorder_pet_images(
+    pet_id: uuid.UUID,
+    payload: PetImageReorderRequest,
+    user: User = Depends(require_breeder),
+    session: AsyncSession = Depends(get_async_session),
+) -> List[PetImage]:
+    """
+    Reorder a pet's images. ``image_ids`` must list every image of the pet exactly once;
+    the first one becomes the main (primary) photo.
+    """
+    pet = await _get_own_pet(session, user, pet_id)
+    images = {img.id: img for img in (await session.execute(
+        select(PetImage).where(PetImage.pet_id == pet_id)
+    )).scalars().all()}
+
+    ids = payload.image_ids
+    if len(ids) != len(set(ids)) or set(ids) != images.keys():
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="image_ids must list every photo of this pet exactly once",
+        )
+    if not ids:
+        return []
+
+    ordered = [images[i] for i in ids]
+    for order, img in enumerate(ordered):
+        img.display_order = order
+    _set_primary_image(pet, ordered, ordered[0])
+    await session.commit()
+
+    # updated_at is set server-side on UPDATE; reload it before serialising.
+    for img in ordered:
+        await session.refresh(img)
+    return ordered
+
+
+@router.put("/{pet_id}/image/{image_id}/primary", response_model=PetImageRead)
+async def set_primary_pet_image(
+    pet_id: uuid.UUID,
+    image_id: int,
+    user: User = Depends(require_breeder),
+    session: AsyncSession = Depends(get_async_session),
+) -> PetImage:
+    """Make one of the pet's images the main photo. ``display_order`` is left unchanged."""
+    pet = await _get_own_pet(session, user, pet_id)
+    images = (await session.execute(
+        select(PetImage).where(PetImage.pet_id == pet_id)
+    )).scalars().all()
+    main = next((img for img in images if img.id == image_id), None)
+    if main is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Image not found")
+
+    _set_primary_image(pet, images, main)
+    await session.commit()
+    await session.refresh(main)
+    return main
 
 
 # ─── Pet Documents ───────────────────────────────────────────────────────────
