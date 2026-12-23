@@ -53,7 +53,7 @@ The README mentions `tests/property/` and `POSTGIS_SETUP_SUMMARY.md`; neither ex
 - Lifespan starts the breeding-milestone reminder loop (`services/breeding_reminder_service.py`) unless `TESTING=1`.
 - Uploaded files are served via `StaticFiles` mounted at `STORAGE_URL` from the parent of `STORAGE_PATH`.
 
-**Database:** PostGIS is required (`Location` has a geometry column via geoalchemy2; breeder search uses `ST_DWithin`). Redis caches Nominatim geocoding results. Most main entities have UUID primary keys, but some (e.g. breedings) use integer IDs. The API originally mirrored a Laravel implementation, so keep the `/api/` URL shapes and response formats compatible.
+**Database:** PostGIS is required (`Location` has a geometry column via geoalchemy2; breeder search uses `ST_DWithin`). US ZIP codes geocode offline from `app/data/us_zip_codes.csv.gz` (GeoNames, CC BY 4.0, see `app/data/README.md`); Nominatim is only a rate-limited, Redis-cached fallback for non-US/free-text lookups, and its failures surface as 503, never 502. Most main entities have UUID primary keys, but some (e.g. breedings) use integer IDs. The API originally mirrored a Laravel implementation, so keep the `/api/` URL shapes and response formats compatible.
 
 **Migrations:** Alembic, async (`alembic/env.py` reads `DATABASE_URL` from Settings). Revision IDs are a mix of real hashes and hand-written ones, and there have been several merge-head migrations. Run `alembic heads` before adding a revision. Register new models in `app/models/__init__.py` so both Alembic and test `create_all` pick them up.
 

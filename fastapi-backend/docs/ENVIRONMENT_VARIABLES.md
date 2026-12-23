@@ -166,6 +166,10 @@ ALLOWED_ORIGINS=https://app.example.com,https://www.example.com
 
 These variables configure the geocoding service for the Pet Search with Map feature.
 
+US ZIP codes are resolved offline from `app/data/us_zip_codes.csv.gz` and need no
+configuration. Nominatim is only a fallback (reverse geocoding outside the US,
+non-US location addresses); the variables below apply to that fallback.
+
 ### `NOMINATIM_URL`
 
 Base URL for Nominatim geocoding service.
@@ -193,27 +197,32 @@ NOMINATIM_URL=https://photon.komoot.io
 
 ---
 
-### `GEOCODING_USER_AGENT`
+### `NOMINATIM_USER_AGENT`
 
-User-Agent header for Nominatim requests.
+User-Agent header for Nominatim requests. Replaces `GEOCODING_USER_AGENT`, which
+is no longer read.
 
-**Format:** String (application name and version)
-
-**Default:** `BreedyPetSearch/1.0`
-
-**Example:**
-```bash
-GEOCODING_USER_AGENT=BreedyPetSearch/1.0
-```
+**Default:** `Breedly/1.0 (+https://breedly.us)`
 
 **Notes:**
-- REQUIRED by Nominatim usage policy
-- Should identify your application
-- Format: `ApplicationName/Version`
-- Used for abuse tracking and contact
+- REQUIRED by the [Nominatim usage policy](https://operations.osmfoundation.org/policies/nominatim/):
+  it must identify the application and give a way to contact it. Use the site URL,
+  not a personal email address.
+- A bare `App/1.0` without contact is what got the home IP blocked (HTTP 629) on 2026-12-22.
 
-**Nominatim Policy:**
-> Provide a valid HTTP Referer or User-Agent identifying the application
+---
+
+### `NOMINATIM_TIMEOUT_SECONDS`
+
+Timeout for one Nominatim request. **Default:** `3.0` (0.5–10).
+
+---
+
+### `NOMINATIM_COOLDOWN_SECONDS`
+
+After Nominatim refuses a request (403/429/629/5xx) or fails (timeout, network),
+skip it for this many seconds and answer 503 with `Retry-After` straight away.
+**Default:** `300` (0–3600).
 
 ---
 
@@ -231,12 +240,9 @@ GEOCODING_RATE_LIMIT=1.0
 ```
 
 **Notes:**
-- MUST be 1.0 or less for public Nominatim
-- Nominatim usage policy: "absolute maximum of 1 request per second"
-- Can increase for local Nominatim instance
+- Capped at 1.0 (Nominatim usage policy: "absolute maximum of 1 request per second")
+- Shared by all uvicorn workers (each gets `1/WEB_CONCURRENCY`); requests that would wait more than 2 s for a slot get a 503
 - Violations may result in IP blocking
-
-**DO NOT CHANGE** unless using a local Nominatim instance.
 
 ---
 
@@ -678,7 +684,7 @@ REDIS_URL=redis://localhost:6379/0
 
 # Geocoding
 NOMINATIM_URL=https://nominatim.openstreetmap.org
-GEOCODING_USER_AGENT=BreedyPetSearch/1.0-dev
+NOMINATIM_USER_AGENT=Breedly/1.0-dev (+https://breedly.us)
 GEOCODING_RATE_LIMIT=1.0
 GEOCODING_CACHE_TTL=3600
 
@@ -718,7 +724,7 @@ REDIS_URL=redis://:secure_password@redis.example.com:6379/0
 
 # Geocoding
 NOMINATIM_URL=https://nominatim.openstreetmap.org
-GEOCODING_USER_AGENT=BreedyPetSearch/1.0
+NOMINATIM_USER_AGENT=Breedly/1.0 (+https://breedly.us)
 GEOCODING_RATE_LIMIT=1.0
 GEOCODING_CACHE_TTL=86400
 
@@ -758,7 +764,7 @@ REDIS_URL=redis://localhost:6379/1
 
 # Geocoding
 NOMINATIM_URL=https://nominatim.openstreetmap.org
-GEOCODING_USER_AGENT=BreedyPetSearch/1.0-test
+NOMINATIM_USER_AGENT=Breedly/1.0-test (+https://breedly.us)
 GEOCODING_RATE_LIMIT=1.0
 GEOCODING_CACHE_TTL=60
 

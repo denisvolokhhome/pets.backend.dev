@@ -231,7 +231,7 @@ REDIS_URL=redis://localhost:6379/0
 
 # Geocoding
 NOMINATIM_URL=https://nominatim.openstreetmap.org
-GEOCODING_USER_AGENT=BreedyPetSearch/1.0
+NOMINATIM_USER_AGENT=Breedly/1.0 (+https://breedly.us)
 GEOCODING_RATE_LIMIT=1.0
 GEOCODING_CACHE_TTL=86400
 

@@ -36,14 +36,13 @@ def get_geocoding_service(
     response_model=Coordinates,
     summary="Geocode ZIP code",
     description="""
-    Convert a US ZIP code to geographic coordinates (forward geocoding).
+    Convert a US ZIP code to the coordinates of its centroid (forward geocoding).
     
-    Uses Nominatim geocoding service with caching and rate limiting.
-    Results are cached for 24 hours to improve performance and reduce API calls.
+    Answered from a bundled offline ZIP table (GeoNames, CC BY 4.0) covering the
+    50 states, DC and the US territories; no external service is called.
     
-    **Rate Limit:** 1 request per second
-    
-    **Cache:** 24 hours TTL
+    ZIP+4 is accepted. A malformed ZIP returns 422, a ZIP that is not in the
+    table returns 404.
     """,
     responses={
         200: {
@@ -53,16 +52,6 @@ def get_geocoding_service(
                     "example": {
                         "latitude": 40.7128,
                         "longitude": -74.0060
-                    }
-                }
-            }
-        },
-        400: {
-            "description": "Invalid ZIP code format",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "detail": "Invalid ZIP code format: abc12. Must be 5 digits."
                     }
                 }
             }
@@ -77,26 +66,13 @@ def get_geocoding_service(
                 }
             }
         },
-        429: {
-            "description": "Rate limit exceeded",
-            "content": {
-                "application/json": {
-                    "example": {
-                        "detail": "Geocoding rate limit exceeded. Please try again later."
-                    }
-                }
-            }
-        },
-        503: {
-            "description": "Geocoding service unavailable"
-        }
     }
 )
 async def geocode_zip(
     zip: str = Query(
         ...,
-        pattern=r"^\d{5}$",
-        description="5-digit US ZIP code",
+        pattern=r"^\d{5}(-\d{4})?$",
+        description="5-digit US ZIP code (ZIP+4 accepted)",
         examples=["10001"]
     ),
     geocoding_service: GeocodingService = Depends(get_geocoding_service)
@@ -122,12 +98,10 @@ async def geocode_zip(
     description="""
     Convert geographic coordinates to address information (reverse geocoding).
     
-    Uses Nominatim geocoding service with caching and rate limiting.
-    Results are cached for 24 hours to improve performance and reduce API calls.
-    
-    **Rate Limit:** 1 request per second
-    
-    **Cache:** 24 hours TTL
+    Points within 25 km of a US ZIP centroid are answered offline with that ZIP.
+    Anything else falls back to Nominatim (rate limited to 1 request per second
+    across workers, cached for 24 hours). No match returns 404; if Nominatim is
+    unavailable the endpoint returns 503 with a Retry-After header.
     """,
     responses={
         200: {
@@ -153,11 +127,8 @@ async def geocode_zip(
                 }
             }
         },
-        429: {
-            "description": "Rate limit exceeded"
-        },
         503: {
-            "description": "Geocoding service unavailable"
+            "description": "Point is outside the US and Nominatim is unavailable (see Retry-After)"
         }
     }
 )
