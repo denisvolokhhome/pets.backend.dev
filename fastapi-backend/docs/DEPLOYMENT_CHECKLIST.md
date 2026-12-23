@@ -177,7 +177,7 @@ REDIS_URL=redis://localhost:6379/0
 
 # Geocoding Configuration
 NOMINATIM_URL=https://nominatim.openstreetmap.org
-GEOCODING_USER_AGENT=BreedyPetSearch/1.0
+NOMINATIM_USER_AGENT=Breedly/1.0 (+https://breedly.us)
 GEOCODING_RATE_LIMIT=1.0
 GEOCODING_CACHE_TTL=86400
 
@@ -192,7 +192,7 @@ DEBUG=False
 - [ ] `DATABASE_URL` set with correct credentials
 - [ ] `REDIS_URL` set with correct host and port
 - [ ] `NOMINATIM_URL` set (default: https://nominatim.openstreetmap.org)
-- [ ] `GEOCODING_USER_AGENT` set to your application name/version
+- [ ] `NOMINATIM_USER_AGENT` identifies the app with a contact URL (default `Breedly/1.0 (+https://breedly.us)`)
 - [ ] `GEOCODING_RATE_LIMIT` set to 1.0 (do not increase for public Nominatim)
 - [ ] `GEOCODING_CACHE_TTL` set (default: 86400 = 24 hours)
 - [ ] `SECRET_KEY` set to secure random value (min 32 characters)
