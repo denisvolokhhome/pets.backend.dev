@@ -20,7 +20,9 @@ from app.models.message import Message
 from app.models.user import User
 from app.models.offspring import Offspring
 from app.schemas.notification import NotificationCreate
-from app.services.message_service import message_preview
+from app.services.message_service import display_name, message_preview, reject_card_spoofing
+from app.services.notification_service import notification_service
+from app.services.notification_preference_service import notification_preference_service
 from app.services.support_service import (
     SUPPORT_CONTEXT,
     SUPPORT_USER_ID,
@@ -29,8 +31,6 @@ from app.services.support_service import (
     support_service,
     visible_to,
 )
-from app.services.notification_service import notification_service
-from app.services.notification_preference_service import notification_preference_service
 from app.schemas.message import (
     MessageCreate,
     MessageResponse,
@@ -70,13 +70,6 @@ class DirectMessageCreate(BaseModel):
     thread_id: Optional[UUID] = None
 
 
-def display_name(user: Optional[User]) -> str:
-    """Public name for a user. Never falls back to the email address (PII)."""
-    if user is None:
-        return "Unknown"
-    return user.name or getattr(user, "breedery_name", None) or "Breedly user"
-
-
 async def get_thread_for_participant(
     session: AsyncSession, thread_id: UUID, user: User
 ) -> Message:
@@ -87,9 +80,9 @@ async def get_thread_for_participant(
     post into it. Raises 404 otherwise (don't reveal that the thread exists).
 
     Strictly personal: support agents reach support threads through
-    get_thread_as_member instead.
+    get_thread_acting_as instead.
     """
-    first, me = await get_thread_as_member(session, thread_id, user)
+    first, me = await get_thread_acting_as(session, thread_id, user)
     if me != user.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -98,7 +91,7 @@ async def get_thread_for_participant(
     return first
 
 
-async def get_thread_as_member(
+async def get_thread_acting_as(
     session: AsyncSession, thread_id: UUID, user: User
 ) -> tuple[Message, UUID]:
     """The thread's first message and the participant ``user`` acts as: themselves,
@@ -118,20 +111,6 @@ async def get_thread_as_member(
 
 def other_participant(first: Message, me: UUID) -> UUID:
     return first.receiver_id if first.sender_id == me else first.sender_id
-
-
-def reject_card_spoofing(content: str) -> None:
-    """Typed cards (location/documents) are created by the server only; users can't fake them."""
-    import json
-    try:
-        parsed = json.loads(content)
-    except (ValueError, TypeError):
-        return
-    if isinstance(parsed, dict) and "__type" in parsed:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Message content is not allowed",
-        )
 
 
 async def notify_new_message(
@@ -194,7 +173,7 @@ async def send_direct_message(
     sender_id = user.id
     context_type = context_id = None
     if message_data.thread_id:
-        first, sender_id = await get_thread_as_member(session, message_data.thread_id, user)
+        first, sender_id = await get_thread_acting_as(session, message_data.thread_id, user)
         if first.context_type not in (None, SUPPORT_CONTEXT):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -242,7 +221,7 @@ async def send_direct_message(
         is_read=False,
     )
     session.add(message)
-    await support_service.register_message(session, message)
+    await support_service.sync_request(session, message)
     await session.commit()
     await session.refresh(message)
 
@@ -513,7 +492,7 @@ async def respond_to_message(
     )
     
     session.add(response_message)
-    await support_service.register_message(session, response_message)
+    await support_service.sync_request(session, response_message)
     await session.commit()
     await session.refresh(response_message)
     
@@ -965,7 +944,7 @@ async def share_location_in_thread(
     )
 
     session.add(message)
-    await support_service.register_message(session, message)
+    await support_service.sync_request(session, message)
     await session.commit()
     await session.refresh(message)
 

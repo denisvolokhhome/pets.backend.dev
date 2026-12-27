@@ -18,6 +18,10 @@ from app.database import Base
 if TYPE_CHECKING:
     from app.models.user import User
 
+# The "Breedly Support" system account (a users row, created by support_service)
+SUPPORT_USER_ID = uuid.UUID("b4eed175-0000-4000-8000-000000000001")
+SUPPORT_NAME = "Breedly Support"
+
 
 def _utcnow() -> datetime:
     return datetime.now(timezone.utc)

@@ -10,7 +10,7 @@ from app.admin_auth import verify_admin_key
 from app.database import get_async_session
 from app.models.user import User
 from app.models.location import Location
-from app.services.support_service import SUPPORT_USER_ID
+from app.models.support_request import SUPPORT_USER_ID
 
 router = APIRouter(prefix="/api/admin/users", tags=["admin-users"])
 logger = logging.getLogger(__name__)

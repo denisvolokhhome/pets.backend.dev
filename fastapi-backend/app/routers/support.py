@@ -11,7 +11,6 @@ from app.dependencies import current_active_user
 from app.middleware.rate_limiter import rate_limiter
 from app.models.support_request import SupportRequest
 from app.models.user import User
-from app.routers.messages import reject_card_spoofing
 from app.schemas.support import (
     CATEGORY_LABELS,
     LegacySupportRequestCreate,
@@ -23,6 +22,7 @@ from app.schemas.support import (
     SupportRequestStatusUpdate,
     SupportStatus,
 )
+from app.services.message_service import reject_card_spoofing
 from app.services.support_email import send_support_emails
 from app.services.support_service import SUPPORT_USER_ID, is_support_agent, support_service
 
@@ -73,7 +73,11 @@ async def create_support_request(
 ) -> SupportRequestRead:
     """Open a support conversation in Messages and email it to support."""
     request = await _submit(data, user, session, background)
-    return (await support_service.to_read(session, user, [request]))[0]
+    [result] = await support_service.to_read(session, user, [request])
+    # FastAPI closes the session only after background tasks: end the read transaction
+    # now, so a slow SMTP server doesn't hold a database connection.
+    await session.commit()
+    return result
 
 
 @router.get("/requests", response_model=SupportRequestListResponse)

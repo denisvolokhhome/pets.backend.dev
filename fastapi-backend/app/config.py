@@ -401,8 +401,8 @@ class Settings(BaseSettings):
         return [origin.strip() for origin in self.allowed_origins.split(",")]
 
     def get_support_agent_emails(self) -> List[str]:
-        """Parse support agent emails (lower-cased) from comma-separated string."""
-        return [e.strip().lower() for e in self.support_agent_emails.split(",") if e.strip()]
+        """Parse support agent emails from comma-separated string."""
+        return [e.strip() for e in self.support_agent_emails.split(",") if e.strip()]
 
     def get_allowed_image_types_list(self) -> List[str]:
         """Parse allowed image types from comma-separated string."""

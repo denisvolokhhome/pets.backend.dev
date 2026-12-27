@@ -15,28 +15,29 @@ from fastapi_users.password import PasswordHelper
 from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import ColumnElement
 
 from app.config import Settings
 from app.models.message import Message
-from app.models.support_request import SupportRequest
+from app.models.support_request import SUPPORT_NAME, SUPPORT_USER_ID, SupportRequest
 from app.models.user import User
-from app.schemas.support import SupportRequestCreate, SupportRequestRead
-from app.services.message_service import message_preview
+from app.schemas.support import SupportRequestCreate, SupportRequestRead, SupportStatus
+from app.services.message_service import display_name, message_preview
 
 settings = Settings()
 
-SUPPORT_USER_ID = uuid.UUID("b4eed175-0000-4000-8000-000000000001")
-SUPPORT_NAME = "Breedly Support"
 SUPPORT_CONTEXT = "support"
 
 
 def is_support_agent(user: User) -> bool:
     """Superusers, and verified accounts listed in SUPPORT_AGENT_EMAILS.
 
-    The email must be verified: anyone can register an address they don't own.
+    The email must be verified, and is compared exactly: anyone can register an address
+    they don't own, and "Owner@x.com" is a different account from "owner@x.com".
+    list_agent_ids is the same rule in SQL.
     """
     return user.is_superuser or (
-        user.is_verified and user.email.lower() in settings.get_support_agent_emails()
+        user.is_verified and user.email in settings.get_support_agent_emails()
     )
 
 
@@ -51,7 +52,7 @@ def acting_id(user: User, message: Message) -> Optional[uuid.UUID]:
     return None
 
 
-def visible_to(user: User):
+def visible_to(user: User) -> ColumnElement[bool]:
     """SQL filter: messages ``user`` may see (mirrors acting_id)."""
     own = or_(Message.sender_id == user.id, Message.receiver_id == user.id)
     if not is_support_agent(user):
@@ -59,7 +60,7 @@ def visible_to(user: User):
     return or_(own, Message.sender_id == SUPPORT_USER_ID, Message.receiver_id == SUPPORT_USER_ID)
 
 
-def received_by(user: User):
+def received_by(user: User) -> ColumnElement[bool]:
     """SQL filter: messages addressed to ``user``, or to support when they are an agent."""
     if not is_support_agent(user):
         return Message.receiver_id == user.id
@@ -103,6 +104,7 @@ class SupportService:
             id=uuid.uuid4(),
             request_number=f"BR-{now:%Y%m%d}-{secrets.token_hex(3).upper()}",
             user_id=user.id,
+            user=user,
             thread_id=uuid.uuid4(),
             category=data.category,
             subject=data.subject,
@@ -121,7 +123,6 @@ class SupportService:
             is_read=False,
         ))
         await db.commit()
-        await db.refresh(request, ["user"])
         return request
 
     async def get_by_thread(self, db: AsyncSession, thread_id: uuid.UUID) -> Optional[SupportRequest]:
@@ -129,24 +130,31 @@ class SupportService:
             select(SupportRequest).where(SupportRequest.thread_id == thread_id)
         )).scalar_one_or_none()
 
-    async def register_message(self, db: AsyncSession, message: Message) -> None:
+    async def sync_request(self, db: AsyncSession, message: Message) -> None:
         """Call before committing a message added to an existing thread.
 
-        Bumps the support request; a message from the user reopens a closed one.
+        Locks the row, so a reply racing with an agent's "close" still reopens it. Bumps the support request; a message from the user reopens a closed one.
         """
         if message.context_type != SUPPORT_CONTEXT:
             return
-        request = await self.get_by_thread(db, message.thread_id)
+        request = await self._lock(db, SupportRequest.thread_id == message.thread_id)
         if request is None:
             return
         if message.sender_id != SUPPORT_USER_ID:
             request.set_status("open")
         request.touch()
 
+    async def _lock(self, db: AsyncSession, where: ColumnElement[bool]) -> Optional[SupportRequest]:
+        """Current row, locked until commit."""
+        return (await db.execute(
+            select(SupportRequest).where(where)
+            .with_for_update().execution_options(populate_existing=True)
+        )).scalar_one_or_none()
+
     async def set_status(
-        self, db: AsyncSession, request_id: uuid.UUID, status: str
+        self, db: AsyncSession, request_id: uuid.UUID, status: SupportStatus
     ) -> Optional[SupportRequest]:
-        request = await db.get(SupportRequest, request_id)
+        request = await self._lock(db, SupportRequest.id == request_id)
         if request is not None:
             request.set_status(status)
             await db.commit()
@@ -195,7 +203,7 @@ class SupportService:
                 category=r.category,
                 status=r.status,
                 user_id=r.user_id,
-                user_name=r.user.name or r.user.breedery_name or "Breedly user",
+                user_name=display_name(r.user),
                 user_email=r.user.email,
                 last_message=message_preview(last.content) if last else None,
                 last_message_from_support=last is not None and last.sender_id == SUPPORT_USER_ID,
@@ -213,7 +221,7 @@ class SupportService:
             or_(
                 User.is_superuser.is_(True),
                 and_(User.is_verified.is_(True),
-                     func.lower(User.email).in_(settings.get_support_agent_emails())),
+                     User.email.in_(settings.get_support_agent_emails())),
             ),
         ))
         return list(rows.scalars().all())

@@ -18,7 +18,7 @@ from app.models.message import Message
 from app.models.notification import Notification
 from app.models.location import Location
 from app.models.user_contact import UserContact
-from app.services.support_service import SUPPORT_USER_ID
+from app.models.support_request import SUPPORT_USER_ID
 
 router = APIRouter(prefix="/api/admin/stats", tags=["admin-stats"])
 
@@ -108,7 +108,7 @@ async def get_registrations_over_time(
             User.is_breeder,
             func.count().label("count"),
         )
-        .where(User.created_at >= since)
+        .where(User.created_at >= since, User.id != SUPPORT_USER_ID)
         .group_by("day", User.is_breeder)
         .order_by("day")
     )
@@ -269,6 +269,7 @@ async def get_recent_users(
             User.is_active, User.is_verified, User.breedery_name,
             User.created_at,
         )
+        .where(User.id != SUPPORT_USER_ID)
         .order_by(User.created_at.desc())
         .limit(limit)
     )
@@ -422,7 +423,7 @@ async def get_pet_seeker_details(
         )
         .outerjoin(OffspringFavorite, OffspringFavorite.user_id == User.id)
         .outerjoin(Message, Message.sender_id == User.id)
-        .where(User.is_breeder == False)
+        .where(User.is_breeder == False, User.id != SUPPORT_USER_ID)
         .group_by(User.id)
         .order_by(User.created_at.desc())
         .limit(limit)
@@ -470,7 +471,7 @@ async def get_pet_seeker_engagement(
             func.count().label("count"),
         )
         .join(User, User.id == Message.sender_id)
-        .where(and_(User.is_breeder == False, Message.created_at >= since))
+        .where(and_(User.is_breeder == False, User.id != SUPPORT_USER_ID, Message.created_at >= since))
         .group_by("day")
         .order_by("day")
     )

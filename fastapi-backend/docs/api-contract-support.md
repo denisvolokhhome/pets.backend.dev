@@ -22,10 +22,14 @@ Errors are `{"detail": ..., "error_code": ...}`.
 
 ## Making an account a support agent
 
-Add the account's email to `SUPPORT_AGENT_EMAILS` (comma-separated, case-insensitive) in the
-server's `.env` and recreate the backend container. The account must exist and have a **verified
-email**; unverified accounts are ignored. Users with `users.is_superuser = true` are agents too
-(no API or UI sets that flag). Removing the email removes the access.
+Add the account's email to `SUPPORT_AGENT_EMAILS` in the server's `.env` (comma-separated, spelled
+exactly as stored for the account, including case) and recreate the backend container.
+
+- The account must have a **verified email**; unverified accounts are ignored.
+- Add an email only after its owner has registered and can sign in. Listing an unregistered address
+  would let whoever registers it first try to get it verified.
+- Users with `users.is_superuser = true` are agents too (no API or UI sets that flag).
+- Removing the email removes the access.
 
 ## Endpoints
 
@@ -115,6 +119,8 @@ Support messages have `context_type: "support"` and `context_id` = support reque
   true on "Breedly Support" messages, whose `sender_id` is **not** the agent's own id. Use
   `is_mine` instead of `sender_id === currentUser.id`; the other party is
   `is_mine ? receiver_name : sender_name`.
+- Other accounts whose name contains "Breedly Support" are shown as "Breedly user" in Messages. To mark
+  official support in the UI, check `sender_id === support_user_id`, not the name.
 - The support account is not a breeder and has no public profile. It can only be written to inside
   an existing support thread.
 
@@ -122,4 +128,4 @@ Support messages have `context_type: "support"` and `context_id` = support reque
 
 Table `support_requests` (migration `w0x1y2z3a4b5`). The support account is a row in `users` with the
 fixed id above, created with the first request: inactive, random password, address on
-`system.invalid`. It is left out of the admin user list and the overview totals.
+`system.invalid`. It is left out of the admin user list and user statistics.
