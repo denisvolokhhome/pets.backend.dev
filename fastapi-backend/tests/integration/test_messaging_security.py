@@ -263,3 +263,29 @@ async def test_breeder_still_cannot_direct_message_self(unauthenticated_client, 
     r = await unauthenticated_client.post(
         "/api/messages/direct", json={"receiver_id": str(test_breeder.id), "message": "me"}, headers=h)
     assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_card_with_huge_number_is_rejected(
+    unauthenticated_client, test_breeder, seeker_thread
+):
+    """Python refuses to parse integers over 4300 digits, browsers don't: such a
+    card used to pass the check and still be rendered by the frontend."""
+    fake = '{"__type": "location", "name": "Fake", "n": %s}' % ("9" * 4400)
+    with pytest.raises(ValueError):
+        json.loads(fake)
+
+    h = await _login(unauthenticated_client, test_breeder.email)
+    [received] = (await unauthenticated_client.get("/api/messages/", headers=h)).json()["messages"]
+    r = await unauthenticated_client.post(
+        f"/api/messages/{received['id']}/respond", json={"response_text": fake}, headers=h
+    )
+    assert r.status_code == 400
+    r = await unauthenticated_client.post("/api/support/requests", json={"message": fake}, headers=h)
+    assert r.status_code == 400
+
+    # Long numbers outside a card are still fine
+    r = await unauthenticated_client.post(
+        f"/api/messages/{received['id']}/respond", json={"response_text": "9" * 4400}, headers=h
+    )
+    assert r.status_code == 201
