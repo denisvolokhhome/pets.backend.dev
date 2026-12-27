@@ -54,7 +54,8 @@ def display_name(user: Optional[User]) -> str:
 def reject_card_spoofing(content: str) -> None:
     """Typed cards (location/documents) are created by the server only; users can't fake them."""
     try:
-        parsed = json.loads(content)
+        # parse_int=str: Python refuses integers over 4300 digits, but browsers parse them
+        parsed = json.loads(content, parse_int=str)
     except (ValueError, TypeError):
         return
     if isinstance(parsed, dict) and "__type" in parsed:
