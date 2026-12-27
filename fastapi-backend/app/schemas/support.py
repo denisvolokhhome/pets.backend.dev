@@ -26,6 +26,12 @@ class SupportRequestCreate(BaseModel):
     category: Optional[str] = None
     message: str = Field(..., min_length=10, max_length=5000)
 
+    @field_validator("subject", "message", mode="before")
+    @classmethod
+    def drop_nul(cls, v: object) -> object:
+        """PostgreSQL can't store NUL characters."""
+        return v.replace("\x00", "") if isinstance(v, str) else v
+
     @field_validator("subject", "category")
     @classmethod
     def blank_is_none(cls, v: Optional[str]) -> Optional[str]:

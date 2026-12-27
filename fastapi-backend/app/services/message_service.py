@@ -56,9 +56,12 @@ def reject_card_spoofing(content: str) -> None:
     try:
         # parse_int=str: Python refuses integers over 4300 digits, but browsers parse them
         parsed = json.loads(content, parse_int=str)
+        is_card = isinstance(parsed, dict) and "__type" in parsed
+    except RecursionError:
+        is_card = True  # nested too deep to check here, but browsers may still parse it
     except (ValueError, TypeError):
         return
-    if isinstance(parsed, dict) and "__type" in parsed:
+    if is_card:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Message content is not allowed",

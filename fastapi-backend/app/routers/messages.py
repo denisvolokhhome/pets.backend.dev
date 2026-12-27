@@ -412,10 +412,11 @@ async def mark_message_as_read(
     """
     Mark a message as read.
     
-    The message must belong to the authenticated user (either as sender or receiver).
-    This endpoint is idempotent - marking an already-read message as read has no effect.
+    Only the receiving side (for support conversations: the user, or any support agent)
+    changes the status. For your own sent message this is a no-op, so opening it doesn't
+    hide it from the other side. Idempotent.
     
-    **Returns:** Updated message with is_read=True
+    **Returns:** The message
     """
     # Allow access if user is the sender OR the receiver (or a support agent)
     query = select(Message).where(Message.id == message_id, visible_to(user))
@@ -428,13 +429,11 @@ async def mark_message_as_read(
             detail="Message not found"
         )
     
-    # Mark as read using the model method
-    message.mark_as_read()
-    
-    await session.commit()
-    await session.refresh(message)
-    
-    logger.info(f"Message {message_id} marked as read by user {user.id}")
+    if message.receiver_id == acting_id(user, message):
+        message.mark_as_read()
+        await session.commit()
+        await session.refresh(message)
+        logger.info(f"Message {message_id} marked as read by user {user.id}")
     
     return message
 

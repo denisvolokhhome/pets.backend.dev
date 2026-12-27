@@ -18,6 +18,8 @@ Errors are `{"detail": ..., "error_code": ...}`.
 - A support reply notifies the user (in-app + email, per their "messages" preference). A user reply
   notifies every active agent the same way. A new request does not: it arrives by `SUPPORT_EMAIL`.
 - Read status is shared: a thread opened by one agent is read for all agents.
+  `PATCH /api/messages/{message_id}/read` works for the receiving side only; for a message sent by
+  the viewer's side it returns 200 and changes nothing.
 - An agent's own request is shown to them as the requester; another agent has to answer it.
 
 ## Making an account a support agent
@@ -54,7 +56,7 @@ Use it to decide whether to show the support view (all requests, close / reopen 
 
 | Field | Rules |
 |---|---|
-| `message` | required, 10–5000 characters after trimming |
+| `message` | required, 10–5000 characters after trimming; 400 if it is a JSON "card" or JSON nested too deep to check |
 | `subject` | optional, up to 200 |
 | `category` | optional, one of the values above |
 
