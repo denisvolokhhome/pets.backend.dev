@@ -501,6 +501,20 @@ TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
   `src/environments/environment*.ts`. Dev compose defaults it on with the test
   secret; prod compose defaults it off.
 
+### Contact Support
+
+#### `SUPPORT_EMAIL`
+
+- **Default:** `support@breedly.us`
+- Address that receives Contact support requests.
+
+#### `SUPPORT_AGENT_EMAILS`
+
+- **Default:** empty
+- Comma-separated emails of the accounts that answer support requests in Messages as
+  "Breedly Support". Only accounts with a verified email count. See
+  [api-contract-support.md](api-contract-support.md).
+
 ### Server Configuration
 
 #### `HOST`

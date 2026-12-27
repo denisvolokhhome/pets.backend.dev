@@ -34,6 +34,9 @@ x-backend-env: &backend-env
   S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
   GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_CLIENT_ID}
   GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+  # Contact support: inbox for requests; accounts answering as "Breedly Support" (comma-separated)
+  SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@breedly.us}
+  SUPPORT_AGENT_EMAILS: ${SUPPORT_AGENT_EMAILS:-}
   # Feature flags: must match the frontend's environment.prod.ts
   ENABLE_SERVICE_PROVIDERS: "false"
   ENABLE_WAITLIST: "false"

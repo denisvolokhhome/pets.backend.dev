@@ -32,6 +32,7 @@ from app.models.data_export import DataExport
 from app.models.litter_application import LitterApplication
 from app.models.heat_cycle import HeatCycle, BreederReminder
 from app.models.mobile_signin_token import MobileSigninToken
+from app.models.support_request import SupportRequest
 
 __all__ = [
     "User",
@@ -72,4 +73,5 @@ __all__ = [
     "HeatCycle",
     "BreederReminder",
     "MobileSigninToken",
+    "SupportRequest",
 ]

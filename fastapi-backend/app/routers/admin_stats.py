@@ -18,6 +18,7 @@ from app.models.message import Message
 from app.models.notification import Notification
 from app.models.location import Location
 from app.models.user_contact import UserContact
+from app.services.support_service import SUPPORT_USER_ID
 
 router = APIRouter(prefix="/api/admin/stats", tags=["admin-stats"])
 
@@ -37,7 +38,7 @@ async def get_overview(
             func.count().filter(User.is_breeder == False).label("pet_seekers"),
             func.count().filter(User.is_active == True).label("active"),
             func.count().filter(User.is_verified == True).label("verified"),
-        ).select_from(User)
+        ).select_from(User).where(User.id != SUPPORT_USER_ID)
     )
     uc = user_counts.one()
 
