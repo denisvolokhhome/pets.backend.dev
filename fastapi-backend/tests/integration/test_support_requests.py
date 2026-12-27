@@ -357,3 +357,55 @@ async def test_support_account_is_hidden_from_admin_reports(unauthenticated_clie
         assert "system.invalid" not in r.text, path
     overview = (await unauthenticated_client.get("/api/admin/stats/overview")).json()
     assert overview["users"]["total"] == 2
+
+
+# ── Regressions ─────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("message", [
+    "[" * 4900,
+    '{"__type": "location", "name": "Fake", "n": ' + "[" * 2400 + "]" * 2400 + "}",
+])
+async def test_deeply_nested_json_is_rejected(as_user, test_user, sent_emails, message):
+    """Python's parser gives up on deep nesting (used to be a 500); browsers may render the card."""
+    r = await as_user(test_user).post("/api/support/requests", json={"message": message})
+    assert r.status_code == 400
+    assert sent_emails == []
+
+
+async def test_nul_characters_are_dropped(as_user, test_user):
+    """PostgreSQL can't store them."""
+    r = await as_user(test_user).post("/api/support/requests", json={
+        "subject": "Can't\x00 upload", "message": "Photo upload\x00 fails"})
+    assert r.status_code == 201
+    assert r.json()["subject"] == "Can't upload"
+    assert r.json()["last_message"] == "Photo upload fails"
+
+
+async def test_name_cannot_fake_other_fields_of_the_support_email(
+    as_user, async_session, test_user, sent_emails
+):
+    test_user.name = "Bob\nUser ID: 123"
+    await async_session.commit()
+    await as_user(test_user).post("/api/support/requests", json=BODY)
+    ids = [line for line in sent_emails[0]["text"].splitlines() if line.startswith("User ID:")]
+    assert ids == [f"User ID: {test_user.id}"]
+
+
+async def test_only_the_receiving_side_marks_a_message_read(
+    as_user, async_session, agent, test_pet_seeker, request_
+):
+    async def unread(user):
+        return (await as_user(user).get("/api/messages/unread-count")).json()["unread_count"]
+
+    # The requester opening their own message must not hide it from the agents
+    question = (await async_session.execute(select(Message.id))).scalar_one()
+    r = await as_user(test_pet_seeker).patch(f"/api/messages/{question}/read")
+    assert r.status_code == 200 and r.json()["is_read"] is False
+    assert await unread(agent) == 1
+    assert (await as_user(agent).patch(f"/api/messages/{question}/read")).json()["is_read"] is True
+    assert await unread(agent) == 0
+
+    # Nor an agent opening a support reply hide it from the requester
+    reply = (await _reply(as_user(agent), request_["conversation_id"])).json()["id"]
+    assert (await as_user(agent).patch(f"/api/messages/{reply}/read")).json()["is_read"] is False
+    assert await unread(test_pet_seeker) == 1

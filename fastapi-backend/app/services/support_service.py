@@ -133,7 +133,8 @@ class SupportService:
     async def sync_request(self, db: AsyncSession, message: Message) -> None:
         """Call before committing a message added to an existing thread.
 
-        Locks the row, so a reply racing with an agent's "close" still reopens it. Bumps the support request; a message from the user reopens a closed one.
+        Bumps the support request; a message from the user reopens a closed one. Locks
+        the row, so a reply racing with an agent's "close" still reopens it.
         """
         if message.context_type != SUPPORT_CONTEXT:
             return

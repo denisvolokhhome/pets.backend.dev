@@ -12,6 +12,11 @@ settings = Settings()
 NO_SUBJECT = "(no subject)"
 
 
+def _one_line(value: str) -> str:
+    """User text for headers and "Label: value" lines, where a line break could fake another field."""
+    return " ".join(value.split())
+
+
 def _details_table(rows: list[tuple[str, str]]) -> str:
     cells = "".join(
         f'<tr><td style="padding: 8px 12px; font-weight: 600; color: #6b7280; width: 140px;">{escape(label)}</td>'
@@ -29,14 +34,13 @@ async def send_support_emails(request: SupportRequest, user: User, message: str)
     """
     email_service = EmailService(settings)
     category = CATEGORY_LABELS.get(request.category or "", "")
-    # Header values must be single-line
-    subject = " ".join((request.subject or "").split()) or NO_SUBJECT
+    subject = _one_line(request.subject or "") or NO_SUBJECT
 
     rows = [
         ("Request #", request.request_number),
         ("Category", category or "N/A"),
         ("Subject", subject),
-        ("Name", user.name or user.breedery_name or "N/A"),
+        ("Name", _one_line(user.name or user.breedery_name or "") or "N/A"),
         ("Email", user.email),
         ("User ID", str(user.id)),
         ("Account type", user.account_type),
@@ -55,7 +59,7 @@ async def send_support_emails(request: SupportRequest, user: User, message: str)
         text="\n".join(f"{label}: {value}" for label, value in rows) + f"\n\n{message}",
     )
 
-    name = " ".join((user.name or "").split()) or "there"
+    name = _one_line(user.name or "") or "there"
     note = "Our team will reply in your Breedly Messages, in the conversation with Breedly Support."
     await email_service.send_email(
         to=user.email,
