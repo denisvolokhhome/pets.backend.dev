@@ -1,0 +1,293 @@
+"""Contact support: requests, agent access through Messages, open/closed status."""
+import asyncio
+
+import pytest
+from sqlalchemy import select
+
+from app.models.message import Message
+from app.models.user import User
+from app.services import email_service as email_module
+from app.services import support_service as support_module
+from app.services.support_service import SUPPORT_USER_ID
+
+BODY = {"subject": "Can't upload", "category": "bug_report", "message": "Photo upload fails <b>every</b> time"}
+
+
+@pytest.fixture
+def sent_emails(monkeypatch):
+    sent = []
+
+    async def fake_send_email(self, to, subject, html, text=None, headers=None):
+        sent.append({"to": to, "subject": subject, "html": html, "text": text})
+        return True
+
+    monkeypatch.setattr(email_module.EmailService, "send_email", fake_send_email)
+    return sent
+
+
+@pytest.fixture(autouse=True)
+def agent_emails(monkeypatch, sent_emails):
+    monkeypatch.setattr(support_module.settings, "support_agent_emails", " Owner@Example.com ,other@example.com")
+
+
+@pytest.fixture
+async def agent(async_session) -> User:
+    user = User(email="owner@example.com", name="Olive Owner", hashed_password="x",
+                is_active=True, is_verified=True, is_breeder=True)
+    async_session.add(user)
+    await async_session.commit()
+    return user
+
+
+@pytest.fixture
+def as_user(unauthenticated_client):
+    """as_user(user) → the client, signed in as that user."""
+    from app.dependencies import current_active_user
+    from app.main import app
+
+    def switch(user):
+        app.dependency_overrides[current_active_user] = lambda: user
+        return unauthenticated_client
+
+    return switch
+
+
+@pytest.fixture
+async def request_(as_user, test_pet_seeker, agent):
+    r = await as_user(test_pet_seeker).post("/api/support/requests", json=BODY)
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+async def _reply(client, thread_id, text="A reply"):
+    return await client.post("/api/messages/direct", json={
+        "receiver_id": str(SUPPORT_USER_ID), "thread_id": thread_id, "message": text})
+
+
+async def _status(as_user, agent, request_id):
+    rows = (await as_user(agent).get("/api/support/requests")).json()["requests"]
+    return next(r["status"] for r in rows if r["id"] == request_id)
+
+
+# ── Creating ────────────────────────────────────────────────────────────────
+
+async def test_create_stores_conversation_and_emails_support(request_, sent_emails, as_user, test_pet_seeker):
+    assert request_["status"] == "open"
+    assert request_["subject"] == BODY["subject"]
+    assert request_["last_message"] == BODY["message"]
+
+    to_support, to_user = sent_emails
+    assert to_support["to"] == "support@breedly.us"
+    for value in (test_pet_seeker.name, str(test_pet_seeker.id), test_pet_seeker.email,
+                  BODY["message"], "Bug Report", BODY["subject"], "UTC"):
+        assert value in to_support["text"]
+    assert "<b>every</b>" not in to_support["html"]  # user text is escaped
+    assert "&lt;b&gt;every" in to_support["html"]
+    assert to_user["to"] == test_pet_seeker.email
+
+    # The user finds the conversation in their normal inbox
+    inbox = (await as_user(test_pet_seeker).get("/api/messages/")).json()
+    [item] = inbox["messages"]
+    assert item["thread_id"] == request_["conversation_id"]
+    assert item["receiver_name"] == "Breedly Support"
+    assert item["context_type"] == "support" and item["is_mine"] is True
+    assert inbox["unread_count"] == 0
+
+
+async def test_support_email_is_configurable(as_user, test_user, sent_emails, monkeypatch):
+    from app.services import support_email
+    monkeypatch.setattr(support_email.settings, "support_email", "help@example.com")
+    await as_user(test_user).post("/api/support/requests", json={"message": "No subject given here"})
+    assert sent_emails[0]["to"] == "help@example.com"
+    assert "(no subject)" in sent_emails[0]["subject"]
+
+
+async def test_email_failure_does_not_lose_the_request(as_user, test_user, monkeypatch):
+    async def failing(self, **kwargs):
+        return False
+    monkeypatch.setattr(email_module.EmailService, "send_email", failing)
+    assert (await as_user(test_user).post("/api/support/requests", json=BODY)).status_code == 201
+    assert (await as_user(test_user).get("/api/support/requests")).json()["total"] == 1
+
+
+@pytest.mark.parametrize("body, code", [
+    ({"message": "short"}, 422),
+    ({"message": " " * 50}, 422),
+    ({"message": "x" * 5001}, 422),
+    ({"message": "long enough text", "subject": "x" * 201}, 422),
+    ({"message": "long enough text", "category": "nope"}, 422),
+    ({"message": '{"__type": "location", "name": "x"}'}, 400),
+])
+async def test_create_validation(as_user, test_user, sent_emails, body, code):
+    assert (await as_user(test_user).post("/api/support/requests", json=body)).status_code == code
+    assert sent_emails == []
+
+
+async def test_create_requires_login(unauthenticated_client):
+    assert (await unauthenticated_client.post("/api/support/requests", json=BODY)).status_code == 401
+    assert (await unauthenticated_client.get("/api/support/requests")).status_code == 401
+
+
+async def test_create_is_rate_limited_per_user(as_user, test_user, test_pet_seeker):
+    codes = [(await as_user(test_user).post("/api/support/requests", json=BODY)).status_code for _ in range(5)]
+    assert codes == [201] * 5
+    # The older route shares the limit
+    assert (await as_user(test_user).post("/api/support/request", json=BODY)).status_code == 429
+    assert (await as_user(test_pet_seeker).post("/api/support/requests", json=BODY)).status_code == 201
+
+
+async def test_legacy_route_creates_the_same_request(as_user, test_user, sent_emails):
+    client = as_user(test_user)
+    r = await client.post("/api/support/request", json=BODY)
+    assert r.status_code == 200
+    assert set(r.json()) == {"request_number", "message"}
+    [listed] = (await client.get("/api/support/requests")).json()["requests"]
+    assert listed["request_number"] == r.json()["request_number"]
+    assert len(sent_emails) == 2
+    assert (await client.post("/api/support/request", json={"message": BODY["message"]})).status_code == 422
+
+
+# ── Listing ─────────────────────────────────────────────────────────────────
+
+async def test_list_permissions(as_user, agent, test_user, test_pet_seeker, request_):
+    assert (await as_user(test_user).get("/api/support/requests")).json()["total"] == 0
+    assert (await as_user(test_pet_seeker).get("/api/support/requests")).json()["total"] == 1
+
+    data = (await as_user(agent).get("/api/support/requests?status=open")).json()
+    [row] = data["requests"]
+    assert row["user_name"] == test_pet_seeker.name
+    assert row["user_id"] == str(test_pet_seeker.id)
+    assert row["unread_count"] == 1
+    assert row["last_message_from_support"] is False
+    assert (await as_user(agent).get("/api/support/requests?status=closed")).json()["total"] == 0
+    assert (await as_user(agent).get("/api/support/requests?status=bad")).status_code == 422
+
+
+async def test_agent_role(as_user, async_session, agent, test_user):
+    async def role(user):
+        return (await as_user(user).get("/api/support/me")).json()["is_support_agent"]
+
+    assert await role(agent) is True
+    assert await role(test_user) is False
+    # Listed, but the address was never verified
+    impostor = User(email="other@example.com", hashed_password="x", is_active=True,
+                    is_verified=False, is_superuser=False)
+    async_session.add(impostor)
+    await async_session.commit()
+    assert await role(impostor) is False
+    test_user.is_superuser = True
+    assert await role(test_user) is True
+
+
+# ── Replies ─────────────────────────────────────────────────────────────────
+
+async def test_agent_replies_as_breedly_support(
+    as_user, async_session, agent, test_pet_seeker, request_, sent_emails
+):
+    sent_emails.clear()
+    thread = request_["conversation_id"]
+    client = as_user(agent)
+    assert (await client.get("/api/messages/unread-count")).json()["unread_count"] == 1
+    [item] = (await client.get("/api/messages/?status=unread")).json()["messages"]
+    assert item["sender_name"] == test_pet_seeker.name and item["is_mine"] is False
+
+    data = (await client.get(f"/api/messages/threads/{thread}")).json()
+    assert data["support_request"]["id"] == request_["id"]
+    assert data["support_request"]["status"] == "open"
+    assert (await client.get("/api/messages/unread-count")).json()["unread_count"] == 0
+
+    r = await _reply(client, thread, "We are looking into it")
+    assert r.status_code == 201
+    assert r.json()["sender_id"] == str(SUPPORT_USER_ID)
+    assert r.json()["receiver_id"] == str(test_pet_seeker.id)
+
+    # The user sees Breedly Support, and nothing about the agent
+    data = await as_user(test_pet_seeker).get(f"/api/messages/threads/{thread}")
+    last = data.json()["messages"][-1]
+    assert last["sender_name"] == "Breedly Support" and last["is_mine"] is False
+    assert str(agent.id) not in data.text and agent.name not in data.text
+
+    await asyncio.sleep(0.05)  # notification email is sent in a background task
+    [email] = sent_emails
+    assert email["to"] == test_pet_seeker.email
+    assert "Breedly Support" in email["text"] and agent.name not in email["text"]
+
+
+async def test_respond_endpoint_works_for_both_sides(as_user, agent, test_pet_seeker, request_):
+    [first] = (await as_user(agent).get("/api/messages/")).json()["messages"]
+    r = await as_user(agent).post(f"/api/messages/{first['id']}/respond", json={"response_text": "Hello"})
+    assert r.status_code == 201 and r.json()["sender_id"] == str(SUPPORT_USER_ID)
+
+    await as_user(agent).patch(f"/api/support/requests/{request_['id']}", json={"status": "closed"})
+    r = await as_user(test_pet_seeker).post(
+        f"/api/messages/{r.json()['id']}/respond", json={"response_text": "Still broken"})
+    assert r.status_code == 201 and r.json()["receiver_id"] == str(SUPPORT_USER_ID)
+    assert await _status(as_user, agent, request_["id"]) == "open"
+
+
+async def test_user_reply_notifies_agents(as_user, agent, test_pet_seeker, request_, sent_emails):
+    sent_emails.clear()
+    await _reply(as_user(test_pet_seeker), request_["conversation_id"])
+    await asyncio.sleep(0.05)
+    assert [e["to"] for e in sent_emails] == [agent.email]
+
+
+async def test_non_agent_cannot_reach_someone_elses_request(as_user, async_session, test_user, request_):
+    thread = request_["conversation_id"]
+    client = as_user(test_user)
+    message_id = (await async_session.execute(select(Message.id))).scalar_one()
+    assert (await _reply(client, thread)).status_code == 404
+    assert (await client.get(f"/api/messages/threads/{thread}")).status_code == 404
+    assert (await client.get(f"/api/messages/{message_id}")).status_code == 404
+    r = await client.post(f"/api/messages/{message_id}/respond", json={"response_text": "hi"})
+    assert r.status_code == 404
+    assert (await client.get("/api/messages/")).json()["total"] == 0
+    # Nor start a thread with the support account directly
+    r = await client.post("/api/messages/direct",
+                          json={"receiver_id": str(SUPPORT_USER_ID), "message": "hi"})
+    assert r.status_code == 404
+
+
+async def test_agent_sees_only_support_threads_of_others(
+    as_user, agent, test_pet_seeker, test_breeder, request_
+):
+    r = await as_user(test_pet_seeker).post(
+        "/api/messages/direct", json={"receiver_id": str(test_breeder.id), "message": "private"})
+    assert r.status_code == 201
+    assert (await as_user(agent).get(f"/api/messages/threads/{r.json()['thread_id']}")).status_code == 404
+    assert (await as_user(agent).get("/api/messages/")).json()["total"] == 1
+
+
+async def test_agents_own_request_is_seen_as_the_requester(as_user, agent, sent_emails):
+    client = as_user(agent)
+    r = (await client.post("/api/support/requests", json=BODY)).json()
+    assert (await client.get("/api/messages/unread-count")).json()["unread_count"] == 0
+    reply = await _reply(client, r["conversation_id"])
+    assert reply.json()["sender_id"] == str(agent.id)
+    assert reply.json()["receiver_id"] == str(SUPPORT_USER_ID)
+
+
+# ── Status ──────────────────────────────────────────────────────────────────
+
+async def test_close_reopen_and_auto_reopen(as_user, agent, test_pet_seeker, request_):
+    url = f"/api/support/requests/{request_['id']}"
+    r = await as_user(agent).patch(url, json={"status": "closed"})
+    assert r.status_code == 200
+    assert r.json()["status"] == "closed" and r.json()["closed_at"]
+    assert (await as_user(agent).patch(url, json={"status": "open"})).json()["closed_at"] is None
+    await as_user(agent).patch(url, json={"status": "closed"})
+
+    # A support reply keeps it closed, a user reply reopens it
+    await _reply(as_user(agent), request_["conversation_id"], "Closing note")
+    assert await _status(as_user, agent, request_["id"]) == "closed"
+    await _reply(as_user(test_pet_seeker), request_["conversation_id"], "It happened again")
+    assert await _status(as_user, agent, request_["id"]) == "open"
+
+
+async def test_status_change_is_agents_only(as_user, agent, test_pet_seeker, request_):
+    url = f"/api/support/requests/{request_['id']}"
+    assert (await as_user(test_pet_seeker).patch(url, json={"status": "closed"})).status_code == 403
+    assert (await as_user(agent).patch(url, json={"status": "pending"})).status_code == 422
+    missing = f"/api/support/requests/{SUPPORT_USER_ID}"
+    assert (await as_user(agent).patch(missing, json={"status": "closed"})).status_code == 404
+    assert await _status(as_user, agent, request_["id"]) == "open"

@@ -272,6 +272,17 @@ class Settings(BaseSettings):
         description="Use TLS for SMTP connection"
     )
 
+    # Contact support (docs/api-contract-support.md)
+    support_email: str = Field(
+        default="support@breedly.us",
+        description="Address that receives Contact support requests"
+    )
+    support_agent_emails: str = Field(
+        default="",
+        description="Comma-separated emails of accounts that answer support requests as "
+                    "'Breedly Support'. Only verified accounts count; superusers are always agents."
+    )
+
     # Feature Flags
     enable_service_providers: bool = Field(
         default=False,
@@ -414,6 +425,10 @@ class Settings(BaseSettings):
     def get_allowed_origins_list(self) -> List[str]:
         """Parse allowed origins from comma-separated string."""
         return [origin.strip() for origin in self.allowed_origins.split(",")]
+
+    def get_support_agent_emails(self) -> List[str]:
+        """Parse support agent emails (lower-cased) from comma-separated string."""
+        return [e.strip().lower() for e in self.support_agent_emails.split(",") if e.strip()]
 
     def get_allowed_image_types_list(self) -> List[str]:
         """Parse allowed image types from comma-separated string."""

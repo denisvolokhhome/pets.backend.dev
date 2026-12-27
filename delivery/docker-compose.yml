@@ -166,6 +166,9 @@ services:
       SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL}
       SMTP_FROM_NAME: ${SMTP_FROM_NAME}
       SMTP_TLS: ${SMTP_TLS}
+      # Contact support: inbox for requests; accounts answering as "Breedly Support" (comma-separated)
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-support@breedly.us}
+      SUPPORT_AGENT_EMAILS: ${SUPPORT_AGENT_EMAILS:-}
 
       # Stripe / Billing Configuration
       STRIPE_API_KEY: ${STRIPE_API_KEY}

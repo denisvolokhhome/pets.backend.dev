@@ -21,6 +21,14 @@ from app.models.user import User
 from app.models.offspring import Offspring
 from app.schemas.notification import NotificationCreate
 from app.services.message_service import message_preview
+from app.services.support_service import (
+    SUPPORT_CONTEXT,
+    SUPPORT_USER_ID,
+    acting_id,
+    received_by,
+    support_service,
+    visible_to,
+)
 from app.services.notification_service import notification_service
 from app.services.notification_preference_service import notification_preference_service
 from app.schemas.message import (
@@ -77,12 +85,12 @@ async def get_thread_for_participant(
     Participants are fixed by the thread's first message. Later messages can't
     widen access, so a stranger who learns a thread id can neither read it nor
     post into it. Raises 404 otherwise (don't reveal that the thread exists).
+
+    Strictly personal: support agents reach support threads through
+    get_thread_as_member instead.
     """
-    first = (await session.execute(
-        select(Message).where(Message.thread_id == thread_id)
-        .order_by(Message.created_at.asc()).limit(1)
-    )).scalar_one_or_none()
-    if first is None or user.id not in (first.sender_id, first.receiver_id):
+    first, me = await get_thread_as_member(session, thread_id, user)
+    if me != user.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Thread not found or access denied",
@@ -90,8 +98,26 @@ async def get_thread_for_participant(
     return first
 
 
-def other_participant(first: Message, user: User) -> UUID:
-    return first.receiver_id if first.sender_id == user.id else first.sender_id
+async def get_thread_as_member(
+    session: AsyncSession, thread_id: UUID, user: User
+) -> tuple[Message, UUID]:
+    """The thread's first message and the participant ``user`` acts as: themselves,
+    or Breedly Support when a support agent opens a support thread. 404 otherwise."""
+    first = (await session.execute(
+        select(Message).where(Message.thread_id == thread_id)
+        .order_by(Message.created_at.asc()).limit(1)
+    )).scalar_one_or_none()
+    me = acting_id(user, first) if first is not None else None
+    if me is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Thread not found or access denied",
+        )
+    return first, me
+
+
+def other_participant(first: Message, me: UUID) -> UUID:
+    return first.receiver_id if first.sender_id == me else first.sender_id
 
 
 def reject_card_spoofing(content: str) -> None:
@@ -112,7 +138,20 @@ async def notify_new_message(
     session: AsyncSession, receiver_id: UUID, title: str, text: str, message_id: UUID
 ) -> None:
     """Best effort: the message is already committed, so a notification failure
-    must not turn into a 500 (the client would retry and send a duplicate)."""
+    must not turn into a 500 (the client would retry and send a duplicate).
+
+    A message to Breedly Support notifies the support agents."""
+    if receiver_id == SUPPORT_USER_ID:
+        try:
+            message = await session.get(Message, message_id)
+            agent_ids = await support_service.list_agent_ids(session)
+        except Exception as e:  # noqa: BLE001
+            logger.warning(f"Failed to notify support agents about message {message_id}: {e}")
+            return
+        for agent_id in agent_ids:
+            if message is None or agent_id != message.sender_id:
+                await notify_new_message(session, agent_id, title, text, message_id)
+        return
     try:
         if await notification_preference_service.should_send_notification(
             db=session, user_id=receiver_id, notification_type="message_received"
@@ -143,6 +182,8 @@ async def send_direct_message(
 
     - With ``thread_id``: reply in that conversation. The sender must be one of
       its participants; the receiver is always the other participant.
+      Support conversations work the same way: support agents post as Breedly
+      Support, and a message from the user reopens a closed request.
     - Without it: reuse the existing direct conversation between the two users,
       or start one. New conversations can only be started with a breeder (or a
       service provider while ENABLE_SERVICE_PROVIDERS is on), so this can't be
@@ -150,15 +191,18 @@ async def send_direct_message(
     """
     reject_card_spoofing(message_data.message)
 
+    sender_id = user.id
+    context_type = context_id = None
     if message_data.thread_id:
-        first = await get_thread_for_participant(session, message_data.thread_id, user)
-        if first.context_type is not None:
+        first, sender_id = await get_thread_as_member(session, message_data.thread_id, user)
+        if first.context_type not in (None, SUPPORT_CONTEXT):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Use the offspring messaging endpoint for this conversation",
             )
         thread_id = message_data.thread_id
-        receiver_id = other_participant(first, user)
+        receiver_id = other_participant(first, sender_id)
+        context_type, context_id = first.context_type, first.context_id
     else:
         receiver_id = message_data.receiver_id
         if receiver_id == user.id:
@@ -189,22 +233,25 @@ async def send_direct_message(
             thread_id = uuid.uuid4()
 
     message = Message(
-        sender_id=user.id,
+        sender_id=sender_id,
         receiver_id=receiver_id,
         thread_id=thread_id,
         content=message_data.message,
+        context_type=context_type,
+        context_id=context_id,
         is_read=False,
     )
     session.add(message)
+    await support_service.register_message(session, message)
     await session.commit()
     await session.refresh(message)
 
     await notify_new_message(
         session, receiver_id, "New message",
-        f"You have a new message from {display_name(user)}", message.id,
+        f"You have a new message from {display_name(message.sender)}", message.id,
     )
 
-    logger.info(f"Direct message {message.id} sent from {user.id} to {receiver_id} in thread {thread_id}")
+    logger.info(f"Direct message {message.id} sent from {sender_id} (user {user.id}) to {receiver_id} in thread {thread_id}")
     return message
 
 
@@ -243,6 +290,7 @@ async def list_messages(
     
     Returns paginated list of messages with filtering and sorting options.
     - Shows messages where user is either sender or receiver
+    - Support agents also see the messages of all support conversations
     
     **Query Parameters:**
     - status: Filter by read status ('all', 'read', 'unread')
@@ -253,16 +301,14 @@ async def list_messages(
     **Returns:** Paginated list of messages with total count and unread count
     """
     # Build base query - user sees messages they sent or received
-    query = select(Message).where(
-        (Message.sender_id == user.id) | (Message.receiver_id == user.id)
-    )
+    query = select(Message).where(visible_to(user))
     
     # Apply status filter
     if status_filter == "read":
         query = query.where(Message.is_read == True)
     elif status_filter == "unread":
         # Your own sent-but-unopened messages aren't "unread" for you
-        query = query.where(Message.is_read == False, Message.receiver_id == user.id)
+        query = query.where(Message.is_read == False, received_by(user))
     # 'all' means no filter
     
     # Apply sorting
@@ -278,7 +324,7 @@ async def list_messages(
     
     # Get unread count - messages received by user that are unread
     unread_query = select(func.count()).where(
-        Message.receiver_id == user.id,
+        received_by(user),
         Message.is_read == False
     )
     unread_result = await session.execute(unread_query)
@@ -314,6 +360,7 @@ async def list_messages(
             created_at=msg.created_at,
             sender_name=sender_name,
             receiver_name=receiver_name,
+            is_mine=msg.sender_id == acting_id(user, msg),
         ))
     
     return MessageListResponse(
@@ -339,7 +386,7 @@ async def get_unread_count(
     **Returns:** Count of unread messages where user is the receiver
     """
     query = select(func.count()).where(
-        Message.receiver_id == user.id,
+        received_by(user),
         Message.is_read == False
     )
     result = await session.execute(query)
@@ -363,11 +410,8 @@ async def get_message(
     
     **Returns:** Full message details
     """
-    # Allow access if user is the sender OR the receiver
-    query = select(Message).where(
-        Message.id == message_id,
-        (Message.sender_id == user.id) | (Message.receiver_id == user.id)
-    )
+    # Allow access if user is the sender OR the receiver (or a support agent)
+    query = select(Message).where(Message.id == message_id, visible_to(user))
     result = await session.execute(query)
     message = result.scalar_one_or_none()
     
@@ -394,11 +438,8 @@ async def mark_message_as_read(
     
     **Returns:** Updated message with is_read=True
     """
-    # Allow access if user is the sender OR the receiver
-    query = select(Message).where(
-        Message.id == message_id,
-        (Message.sender_id == user.id) | (Message.receiver_id == user.id)
-    )
+    # Allow access if user is the sender OR the receiver (or a support agent)
+    query = select(Message).where(Message.id == message_id, visible_to(user))
     result = await session.execute(query)
     message = result.scalar_one_or_none()
     
@@ -444,7 +485,7 @@ async def respond_to_message(
     # Get the original message
     query = select(Message).where(
         Message.id == message_id,
-        Message.receiver_id == user.id  # User must be the receiver of original message
+        received_by(user)  # User must be the receiver of original message
     )
     result = await session.execute(query)
     original_message = result.scalar_one_or_none()
@@ -462,7 +503,7 @@ async def respond_to_message(
     
     # Create response message in same thread
     response_message = Message(
-        sender_id=user.id,  # Current user is now the sender
+        sender_id=original_message.receiver_id,  # The user, or Breedly Support for agents
         receiver_id=original_message.sender_id,  # Original sender is now the receiver
         thread_id=original_message.thread_id,
         content=response_data.response_text,
@@ -472,6 +513,7 @@ async def respond_to_message(
     )
     
     session.add(response_message)
+    await support_service.register_message(session, response_message)
     await session.commit()
     await session.refresh(response_message)
     
@@ -483,7 +525,7 @@ async def respond_to_message(
     # In-app notification + email (message_received), like every other send path
     await notify_new_message(
         session, original_message.sender_id, "New message",
-        f"You have a new message from {display_name(user)}", response_message.id,
+        f"You have a new message from {display_name(response_message.sender)}", response_message.id,
     )
 
     return response_message
@@ -545,7 +587,7 @@ async def send_offspring_message(
                 detail="Thread not found or access denied",
             )
         thread_id = message_data.thread_id
-        receiver_id = other_participant(first, user)
+        receiver_id = other_participant(first, user.id)
     else:
         receiver_id = offspring.user_id
         if receiver_id == user.id:
@@ -626,7 +668,8 @@ async def get_thread_messages(
     
     # Participants are fixed by the first message; later (possibly injected)
     # messages must not grant access.
-    if user.id not in (messages[0].sender_id, messages[0].receiver_id):
+    me = acting_id(user, messages[0])  # Breedly Support for agents in a support thread
+    if me is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Thread not found or access denied"
@@ -634,7 +677,7 @@ async def get_thread_messages(
     
     # Mark messages as read if user is the receiver
     for msg in messages:
-        if msg.receiver_id == user.id and not msg.is_read:
+        if msg.receiver_id == me and not msg.is_read:
             msg.mark_as_read()
     await session.commit()
     
@@ -664,9 +707,9 @@ async def get_thread_messages(
     # For backward compatibility with frontend
     other_participant_ids = set()
     for msg in messages:
-        if msg.sender_id != user.id:
+        if msg.sender_id != me:
             other_participant_ids.add(msg.sender_id)
-        if msg.receiver_id != user.id:
+        if msg.receiver_id != me:
             other_participant_ids.add(msg.receiver_id)
     
     # Get breeder and pet_seeker IDs for backward compatibility
@@ -708,9 +751,14 @@ async def get_thread_messages(
             sender_profile_image_url=sender_profile_image_url,
             message=msg.content,
             created_at=msg.created_at,
-            is_read=msg.is_read
+            is_read=msg.is_read,
+            is_mine=msg.sender_id == me,
         ))
     
+    support_request = None
+    if first_message.context_type == SUPPORT_CONTEXT:
+        support_request = await support_service.get_by_thread(session, thread_id)
+
     logger.info(f"Thread {thread_id} accessed by user {user.id}")
     
     return ThreadResponse(
@@ -719,7 +767,8 @@ async def get_thread_messages(
         breeder_id=breeder_id or uuid.uuid4(),  # Fallback
         pet_seeker_id=pet_seeker_id or uuid.uuid4(),  # Fallback
         messages=thread_messages,
-        offspring=offspring_context
+        offspring=offspring_context,
+        support_request=support_request,
     )
 
 
@@ -916,6 +965,7 @@ async def share_location_in_thread(
     )
 
     session.add(message)
+    await support_service.register_message(session, message)
     await session.commit()
     await session.refresh(message)
 

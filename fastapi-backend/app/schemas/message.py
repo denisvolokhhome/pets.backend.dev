@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, ConfigDict
 
+from app.schemas.support import SupportRequestBrief
+
 
 class MessageCreate(BaseModel):
     """Schema for creating a new message."""
@@ -59,6 +61,8 @@ class MessageListItem(BaseModel):
     # Sender and receiver information
     sender_name: Optional[str] = None
     receiver_name: Optional[str] = None
+    # Sent by the viewer, or by support when the viewer is a support agent
+    is_mine: bool = False
     
     model_config = ConfigDict(from_attributes=True)
 
@@ -153,6 +157,7 @@ class ThreadMessageResponse(BaseModel):
     message: str
     created_at: datetime
     is_read: bool
+    is_mine: bool = False  # see MessageListItem.is_mine
     
     model_config = ConfigDict(from_attributes=True)
 
@@ -165,6 +170,7 @@ class ThreadResponse(BaseModel):
     pet_seeker_id: UUID
     messages: list[ThreadMessageResponse]
     offspring: Optional[dict] = None
+    support_request: Optional[SupportRequestBrief] = None  # set for support conversations
     
     model_config = ConfigDict(from_attributes=True)
 

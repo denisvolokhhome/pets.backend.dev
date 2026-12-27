@@ -10,6 +10,7 @@ from app.admin_auth import verify_admin_key
 from app.database import get_async_session
 from app.models.user import User
 from app.models.location import Location
+from app.services.support_service import SUPPORT_USER_ID
 
 router = APIRouter(prefix="/api/admin/users", tags=["admin-users"])
 logger = logging.getLogger(__name__)
@@ -104,7 +105,7 @@ async def list_users(
         search: partial email match (case-insensitive)
         limit: max rows (default 50)
     """
-    query = select(User).order_by(User.created_at.desc()).limit(limit)
+    query = select(User).where(User.id != SUPPORT_USER_ID).order_by(User.created_at.desc()).limit(limit)
 
     if role == "breeder":
         query = query.where(User.is_breeder == True)
