@@ -1,14 +1,17 @@
 """Message service for handling message operations."""
 import json
+import unicodedata
 import uuid
 from datetime import datetime
 from typing import Optional, List, Tuple
 from uuid import UUID
 
+from fastapi import HTTPException, status
 from sqlalchemy import select, func, or_, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.message import Message
+from app.models.support_request import SUPPORT_NAME, SUPPORT_USER_ID
 from app.models.user import User
 from app.models.offspring import Offspring
 from app.schemas.message import MessageCreate, MessageResponse, ConversationResponse, MessageListItem
@@ -30,6 +33,35 @@ def message_preview(content: str) -> str:
         if isinstance(parsed, dict) and parsed.get("__type") in _CARD_PREVIEWS:
             return _CARD_PREVIEWS[parsed["__type"]]
     return content[:100] + ("..." if len(content) > 100 else "")
+
+
+def _claims_to_be_support(name: str) -> bool:
+    letters = "".join(c for c in unicodedata.normalize("NFKC", name).casefold() if c.isalnum())
+    return SUPPORT_NAME.casefold().replace(" ", "") in letters
+
+
+def display_name(user: Optional[User]) -> str:
+    """Public name for a user. Never falls back to the email address (PII), and only
+    the support account itself is ever shown as Breedly Support."""
+    if user is None:
+        return "Unknown"
+    for name in (user.name, user.breedery_name):
+        if name and (user.id == SUPPORT_USER_ID or not _claims_to_be_support(name)):
+            return name
+    return "Breedly user"
+
+
+def reject_card_spoofing(content: str) -> None:
+    """Typed cards (location/documents) are created by the server only; users can't fake them."""
+    try:
+        parsed = json.loads(content)
+    except (ValueError, TypeError):
+        return
+    if isinstance(parsed, dict) and "__type" in parsed:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Message content is not allowed",
+        )
 
 
 class MessageService:

@@ -5,7 +5,7 @@ from app.config import Settings
 from app.models.support_request import SupportRequest
 from app.models.user import User
 from app.schemas.support import CATEGORY_LABELS
-from app.services.email_service import EmailService, _base_wrapper
+from app.services.email_service import EmailService, base_wrapper
 
 settings = Settings()
 
@@ -36,7 +36,7 @@ async def send_support_emails(request: SupportRequest, user: User, message: str)
         ("Request #", request.request_number),
         ("Category", category or "N/A"),
         ("Subject", subject),
-        ("Name", user.name or "N/A"),
+        ("Name", user.name or user.breedery_name or "N/A"),
         ("Email", user.email),
         ("User ID", str(user.id)),
         ("Account type", user.account_type),
@@ -45,7 +45,7 @@ async def send_support_emails(request: SupportRequest, user: User, message: str)
     await email_service.send_email(
         to=settings.support_email,
         subject=f"[{request.request_number}] {category + ': ' if category else ''}{subject}",
-        html=_base_wrapper(f"""
+        html=base_wrapper(f"""
           <h3 style="font-size: 18px; font-weight: 600;">Support request {request.request_number}</h3>
           {_details_table(rows)}
           <p style="padding: 16px; background: #f9fafb; border-radius: 8px; white-space: pre-wrap;
@@ -60,7 +60,7 @@ async def send_support_emails(request: SupportRequest, user: User, message: str)
     await email_service.send_email(
         to=user.email,
         subject=f"Breedly Support — Request {request.request_number} received",
-        html=_base_wrapper(f"""
+        html=base_wrapper(f"""
           <h3 style="font-size: 18px; font-weight: 600;">Hi {escape(name)}, we got your request!</h3>
           {_details_table([("Request #", request.request_number), ("Subject", subject)])}
           <p style="font-size: 14px; line-height: 1.6; color: #4b5563;">{note}</p>

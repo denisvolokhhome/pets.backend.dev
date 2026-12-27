@@ -140,7 +140,7 @@ class EmailService:
 
 # ── Simple HTML templates ──────────────────────────────────────────
 
-def _base_wrapper(content: str) -> str:
+def base_wrapper(content: str) -> str:
     return f"""
     <div style="background-color: #f0f0f0; padding: 40px 20px; font-family: 'Poppins', Arial, sans-serif;">
       <div style="max-width: 560px; margin: 0 auto; background: #ffffff; border-radius: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.08); overflow: hidden;">
@@ -165,7 +165,7 @@ def _base_wrapper(content: str) -> str:
 
 
 def _render_password_reset(reset_url: str) -> str:
-    return _base_wrapper(f"""
+    return base_wrapper(f"""
       <h3 style="font-size: 18px; font-weight: 600;">Reset your password</h3>
       <p style="font-size: 14px; line-height: 1.6; color: #4b5563;">
         We received a request to reset your password. Click the button below to choose a new one.
@@ -184,7 +184,7 @@ def _render_password_reset(reset_url: str) -> str:
 
 def _render_welcome(name: str) -> str:
     name = escape(name)
-    return _base_wrapper(f"""
+    return base_wrapper(f"""
       <h3 style="font-size: 18px; font-weight: 600;">Welcome, {name}!</h3>
       <p style="font-size: 14px; line-height: 1.6; color: #4b5563;">
         Thanks for joining Breedly. You're all set to start managing your breeding program
@@ -195,7 +195,7 @@ def _render_welcome(name: str) -> str:
 
 def _render_verification(name: str, verify_url: str) -> str:
     name = escape(name)
-    return _base_wrapper(f"""
+    return base_wrapper(f"""
       <h3 style="font-size: 18px; font-weight: 600;">Verify your email, {name}</h3>
       <p style="font-size: 14px; line-height: 1.6; color: #4b5563;">
         Thanks for signing up for Breedly. Please click the button below to verify your email address
@@ -216,7 +216,7 @@ def _render_activity(title: str, body: str, action_url: str, action_label: str) 
     # body comes from other users (names, offspring names) — always escape
     title, body, action_label = escape(title), escape(body), escape(action_label)
     action_url = escape(action_url, quote=True)
-    return _base_wrapper(f"""
+    return base_wrapper(f"""
       <h3 style="font-size: 18px; font-weight: 600;">{title}</h3>
       <p style="font-size: 14px; line-height: 1.6; color: #4b5563;">{body}</p>
       <div style="text-align: center; margin: 28px 0;">

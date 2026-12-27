@@ -1,14 +1,17 @@
 """Contact support: requests, agent access through Messages, open/closed status."""
 import asyncio
+import uuid
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.message import Message
 from app.models.user import User
 from app.services import email_service as email_module
 from app.services import support_service as support_module
-from app.services.support_service import SUPPORT_USER_ID
+from app.services.message_service import display_name
+from app.services.support_service import SUPPORT_USER_ID, support_service
 
 BODY = {"subject": "Can't upload", "category": "bug_report", "message": "Photo upload fails <b>every</b> time"}
 
@@ -27,7 +30,7 @@ def sent_emails(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def agent_emails(monkeypatch, sent_emails):
-    monkeypatch.setattr(support_module.settings, "support_agent_emails", " Owner@Example.com ,other@example.com")
+    monkeypatch.setattr(support_module.settings, "support_agent_emails", " owner@example.com ,other@example.com")
 
 
 @pytest.fixture
@@ -175,8 +178,16 @@ async def test_agent_role(as_user, async_session, agent, test_user):
     async_session.add(impostor)
     await async_session.commit()
     assert await role(impostor) is False
+    # A verified account that differs only in case is another person's account
+    lookalike = User(email="OWNER@example.com", hashed_password="x", is_active=True,
+                     is_verified=True, is_superuser=False)
+    async_session.add(lookalike)
     test_user.is_superuser = True
+    await async_session.commit()
+    assert await role(lookalike) is False
     assert await role(test_user) is True
+    # The SQL rule used for notifications agrees
+    assert set(await support_service.list_agent_ids(async_session)) == {agent.id, test_user.id}
 
 
 # ── Replies ─────────────────────────────────────────────────────────────────
@@ -291,3 +302,58 @@ async def test_status_change_is_agents_only(as_user, agent, test_pet_seeker, req
     missing = f"/api/support/requests/{SUPPORT_USER_ID}"
     assert (await as_user(agent).patch(missing, json={"status": "closed"})).status_code == 404
     assert await _status(as_user, agent, request_["id"]) == "open"
+
+
+async def test_reply_racing_with_close_reopens(async_session, as_user, agent, test_pet_seeker, request_):
+    """The reply must see a "closed" committed after its session first loaded the request."""
+    request_id = uuid.UUID(request_["id"])
+    thread_id = uuid.UUID(request_["conversation_id"])
+    async with AsyncSession(async_session.bind, expire_on_commit=False) as reply_session:
+        stale = await support_service.get_by_thread(reply_session, thread_id)
+        assert stale.status == "open"
+        await support_service.set_status(async_session, request_id, "closed")
+
+        reply = Message(sender_id=test_pet_seeker.id, receiver_id=SUPPORT_USER_ID, thread_id=thread_id,
+                        content="wait", context_type="support", context_id=request_id, is_read=False)
+        reply_session.add(reply)
+        await support_service.sync_request(reply_session, reply)
+        await reply_session.commit()
+    await async_session.refresh(await support_service.get_by_thread(async_session, thread_id))
+    assert await _status(as_user, agent, request_["id"]) == "open"
+
+
+async def test_no_transaction_is_open_while_emailing(as_user, async_session, test_user, monkeypatch):
+    in_transaction = []
+
+    async def fake_send_email(self, **kwargs):
+        in_transaction.append(async_session.in_transaction())
+        return True
+
+    monkeypatch.setattr(email_module.EmailService, "send_email", fake_send_email)
+    client = as_user(test_user)
+    await client.post("/api/support/requests", json=BODY)
+    await client.post("/api/support/request", json=BODY)
+    assert in_transaction == [False] * 4
+
+
+@pytest.mark.parametrize("name, shown", [
+    ("Breedly Support", "Breedly user"),
+    ("  BREEDLY\u00a0 support team", "Breedly user"),
+    ("Ann", "Ann"),
+])
+async def test_other_users_cannot_pose_as_support(name, shown):
+    assert display_name(User(id=uuid.uuid4(), name=name)) == shown
+
+
+async def test_support_account_is_hidden_from_admin_reports(unauthenticated_client, request_, as_user, agent):
+    from app.admin_auth import verify_admin_key
+    from app.main import app
+
+    await _reply(as_user(agent), request_["conversation_id"])
+    app.dependency_overrides[verify_admin_key] = lambda: True
+    for path in ("users", "stats/recent-users", "stats/pet-seeker-details"):
+        r = await unauthenticated_client.get(f"/api/admin/{path}")
+        assert r.status_code == 200, path
+        assert "system.invalid" not in r.text, path
+    overview = (await unauthenticated_client.get("/api/admin/stats/overview")).json()
+    assert overview["users"]["total"] == 2
