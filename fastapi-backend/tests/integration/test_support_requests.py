@@ -10,7 +10,7 @@ from app.models.message import Message
 from app.models.user import User
 from app.services import email_service as email_module
 from app.services import support_service as support_module
-from app.services.message_service import display_name
+from app.services.message_service import display_name, message_preview
 from app.services.support_service import SUPPORT_USER_ID, support_service
 
 BODY = {"subject": "Can't upload", "category": "bug_report", "message": "Photo upload fails <b>every</b> time"}
@@ -409,3 +409,13 @@ async def test_only_the_receiving_side_marks_a_message_read(
     reply = (await _reply(as_user(agent), request_["conversation_id"])).json()["id"]
     assert (await as_user(agent).patch(f"/api/messages/{reply}/read")).json()["is_read"] is False
     assert await unread(test_pet_seeker) == 1
+
+
+async def test_stored_deeply_nested_json_does_not_break_reading():
+    """The parser's depth limit depends on the call stack, so a message accepted near
+    the limit can fail when it is read."""
+    from app.services.document_access import _card_document_ids
+
+    content = '{"a": ' + "[" * 2400 + "]" * 2400 + "}"
+    assert message_preview(content) == content[:100] + "..."
+    assert _card_document_ids(content) == []

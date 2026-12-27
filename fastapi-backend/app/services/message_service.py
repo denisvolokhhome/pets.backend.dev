@@ -28,7 +28,7 @@ def message_preview(content: str) -> str:
     if content.startswith("{"):
         try:
             parsed = json.loads(content)
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, RecursionError):
             parsed = None
         if isinstance(parsed, dict) and parsed.get("__type") in _CARD_PREVIEWS:
             return _CARD_PREVIEWS[parsed["__type"]]
