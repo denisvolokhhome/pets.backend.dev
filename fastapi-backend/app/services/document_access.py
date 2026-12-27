@@ -77,7 +77,7 @@ async def document_owner_ids(session: AsyncSession, docs: list[Document]) -> dic
 def _card_document_ids(content: str) -> list[int]:
     try:
         card = json.loads(content)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return []
     if not isinstance(card, dict) or card.get("__type") != "documents":
         return []
