@@ -43,6 +43,8 @@ x-backend-env: &backend-env
   ENABLE_WAITLIST: "false"
   ENABLE_BILLING: "false"
   ENABLE_SEARCH_ALERTS: "false"
+  # /api/docs, /api/redoc, /api/openapi.json (no frontend counterpart)
+  ENABLE_API_DOCS: "false"
   # Cloudflare Turnstile: off until real keys exist. To enable, set ENABLE_TURNSTILE=true and
   # TURNSTILE_SECRET_KEY in the server .env AND rebuild the frontend with enableTurnstile/turnstileSiteKey.
   ENABLE_TURNSTILE: ${ENABLE_TURNSTILE:-false}
