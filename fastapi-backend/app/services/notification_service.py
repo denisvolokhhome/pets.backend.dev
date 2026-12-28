@@ -97,6 +97,7 @@ class NotificationService:
             body=notification.message or "",
             action_url=url,
             action_label=label,
+            kind="message" if notification.type == "message_received" else "other",
         ))
         # Keep a reference until done so the task isn't garbage-collected mid-send
         _pending_emails.add(task)

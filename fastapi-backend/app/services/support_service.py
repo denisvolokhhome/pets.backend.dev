@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
 
 from app.config import Settings
+from app.metrics import SUPPORT_REQUESTS
 from app.models.message import Message
 from app.models.support_request import SUPPORT_NAME, SUPPORT_USER_ID, SupportRequest
 from app.models.user import User
@@ -123,6 +124,7 @@ class SupportService:
             is_read=False,
         ))
         await db.commit()
+        SUPPORT_REQUESTS.inc()
         return request
 
     async def get_by_thread(self, db: AsyncSession, thread_id: uuid.UUID) -> Optional[SupportRequest]:

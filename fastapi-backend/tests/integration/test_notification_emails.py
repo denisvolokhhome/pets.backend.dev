@@ -15,7 +15,7 @@ from app.services.notification_service import notification_service
 def sent_emails(monkeypatch):
     sent = []
 
-    async def fake_send_email(self, to, subject, html, text=None):
+    async def fake_send_email(self, to, subject, html, text=None, **kwargs):
         sent.append({"to": to, "subject": subject, "html": html, "text": text})
         return True
 

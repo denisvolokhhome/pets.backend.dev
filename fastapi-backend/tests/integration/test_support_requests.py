@@ -20,7 +20,7 @@ BODY = {"subject": "Can't upload", "category": "bug_report", "message": "Photo u
 def sent_emails(monkeypatch):
     sent = []
 
-    async def fake_send_email(self, to, subject, html, text=None, headers=None):
+    async def fake_send_email(self, to, subject, html, text=None, headers=None, **kwargs):
         sent.append({"to": to, "subject": subject, "html": html, "text": text})
         return True
 

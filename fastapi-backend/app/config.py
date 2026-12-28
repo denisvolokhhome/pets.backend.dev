@@ -220,6 +220,12 @@ class Settings(BaseSettings):
         description="Secret API key for admin dashboard access"
     )
 
+    # Prometheus metrics (docs/metrics.md)
+    metrics_token: str = Field(
+        default="",
+        description="Bearer token for GET /metrics; empty = the endpoint answers 404"
+    )
+
     # Stripe / Billing Configuration
     stripe_api_key: str = Field(
         default="",

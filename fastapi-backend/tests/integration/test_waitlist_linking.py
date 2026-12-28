@@ -20,7 +20,7 @@ TODAY = date(2026, 10, 11)
 def sent_emails(monkeypatch):
     sent = []
 
-    async def fake_send_email(self, to, subject, html, text=None):
+    async def fake_send_email(self, to, subject, html, text=None, **kwargs):
         sent.append({"to": to, "html": html})
         return True
 

@@ -29,6 +29,7 @@ from app.routers import offspring_weights
 from app.routers import mobile_signin
 from app.routers import search_alerts
 from app.routers import documents, exports
+from app.routers import metrics as metrics_router
 
 # Configure logging
 logging.basicConfig(
@@ -156,6 +157,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     search_alert_task = None
     if settings.enable_search_alerts and os.environ.get("TESTING") != "1":
         search_alert_task = start_search_alert_loop(settings.search_alert_interval_seconds)
+
+    from app.metrics import forget_dead_workers
+    forget_dead_workers()
 
     yield
 
@@ -310,6 +314,10 @@ app.add_middleware(BillingRateLimiterMiddleware)
 # Add logging middleware
 app.add_middleware(LoggingMiddleware)
 
+# Request metrics, exposed at /metrics (app/routers/metrics.py)
+from app.middleware.metrics import MetricsMiddleware
+app.add_middleware(MetricsMiddleware)
+
 # CORS is added last so it is the OUTERMOST middleware (Starlette wraps in
 # reverse order of registration). That way responses produced by inner
 # middleware — e.g. the billing rate limiter's 429 — still carry CORS headers;
@@ -402,6 +410,7 @@ app.include_router(documents.router)
 app.include_router(pet_import.router)
 app.include_router(service_categories_router)
 app.include_router(services_router)
+app.include_router(metrics_router.router)
 
 
 @app.get("/health")

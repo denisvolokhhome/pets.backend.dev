@@ -515,6 +515,16 @@ TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
   "Breedly Support". Only accounts with a verified email count. See
   [api-contract-support.md](api-contract-support.md).
 
+### Metrics
+
+#### `METRICS_TOKEN` / `PROMETHEUS_MULTIPROC_DIR`
+
+`METRICS_TOKEN` is the bearer token for `GET /metrics`; empty (the default) means the endpoint
+answers 404. `PROMETHEUS_MULTIPROC_DIR` is an existing directory, empty at start, where several
+workers share their numbers; `docker-compose.prod.yml` sets it. See [metrics.md](metrics.md).
+
+---
+
 ### Server Configuration
 
 #### `HOST`

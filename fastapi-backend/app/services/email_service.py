@@ -10,6 +10,7 @@ import aiosmtplib
 import certifi
 
 from app.config import Settings
+from app.metrics import EMAILS, EmailKind
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ class EmailService:
         html: str,
         text: Optional[str] = None,
         headers: Optional[dict[str, str]] = None,
+        kind: EmailKind = "other",
     ) -> bool:
         """
         Send an email. Returns True on success, False on failure.
@@ -54,9 +56,11 @@ class EmailService:
             html: HTML body content
             text: Optional plain-text fallback
             headers: Optional extra headers (e.g. List-Unsubscribe)
+            kind: Label for the emails metric
         """
         if not self.is_configured:
             logger.warning("SMTP not configured — email not sent to %s", to)
+            EMAILS.labels(kind, "failure").inc()
             return False
 
         msg = MIMEMultipart("alternative")
@@ -82,9 +86,11 @@ class EmailService:
                 tls_context=tls_context,
             )
             logger.info("Email sent to %s — subject: %s", to, subject)
+            EMAILS.labels(kind, "success").inc()
             return True
         except Exception as exc:
             logger.error("Failed to send email to %s: %s", to, exc)
+            EMAILS.labels(kind, "failure").inc()
             return False
 
     # ── Convenience helpers (reusable across the app) ──────────────
@@ -123,10 +129,12 @@ class EmailService:
             subject="Verify your Breedly email address",
             html=html,
             text=f"Verify your email: {verify_url}",
+            kind="verification",
         )
 
     async def send_activity_notification(
-        self, to: str, title: str, body: str, action_url: str, action_label: str
+        self, to: str, title: str, body: str, action_url: str, action_label: str,
+        kind: EmailKind = "other",
     ) -> bool:
         """Email a copy of an in-app notification (new message, new favorite)."""
         html = _render_activity(title, body, action_url, action_label)
@@ -135,6 +143,7 @@ class EmailService:
             subject=f"{title} — Breedly",
             html=html,
             text=f"{title}\n\n{body}\n\n{action_label}: {action_url}",
+            kind=kind,
         )
 
 
