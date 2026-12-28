@@ -57,6 +57,7 @@ async def send_support_emails(request: SupportRequest, user: User, message: str)
           <p style="font-size: 12px; color: #9ca3af;">Reply from Breedly Messages, not to this email.</p>
         """),
         text="\n".join(f"{label}: {value}" for label, value in rows) + f"\n\n{message}",
+        kind="support",
     )
 
     name = _one_line(user.name or "") or "there"
@@ -70,4 +71,5 @@ async def send_support_emails(request: SupportRequest, user: User, message: str)
           <p style="font-size: 14px; line-height: 1.6; color: #4b5563;">{note}</p>
         """),
         text=f"Your support request {request.request_number} has been received. Subject: {subject}\n\n{note}",
+        kind="support",
     )

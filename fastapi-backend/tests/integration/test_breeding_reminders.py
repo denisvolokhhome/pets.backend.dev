@@ -22,7 +22,7 @@ ULTRASOUND_REMIND = MATED + timedelta(days=26)
 def sent_emails(monkeypatch):
     sent = []
 
-    async def fake_send_email(self, to, subject, html, text=None):
+    async def fake_send_email(self, to, subject, html, text=None, **kwargs):
         sent.append({"to": to, "subject": subject, "html": html})
         return True
 

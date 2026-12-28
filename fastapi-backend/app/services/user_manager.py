@@ -8,6 +8,7 @@ from fastapi_users import BaseUserManager, UUIDIDMixin
 
 from app.models.user import User
 from app.config import Settings
+from app.metrics import SIGNUPS
 from app.services.email_service import EmailService
 
 logger = logging.getLogger(__name__)
@@ -36,6 +37,7 @@ class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
         self, user: User, request: Optional[Request] = None
     ) -> None:
         logger.info("User %s registered with email %s", user.id, user.email)
+        SIGNUPS.inc()
         await self.email_service.send_welcome(
             to=user.email, name=user.name or user.email
         )

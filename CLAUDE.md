@@ -48,6 +48,8 @@ The README mentions `tests/property/` and `POSTGIS_SETUP_SUMMARY.md`; neither ex
 
 **Contact support:** a support request is a message thread between the user and the "Breedly Support" system account (`SUPPORT_USER_ID`, created on first use) plus a `support_requests` row with its open/closed status. Agents (superusers, or verified accounts in `SUPPORT_AGENT_EMAILS`) use the normal messages endpoints and act as that account: use `support_service.acting_id` / `visible_to` / `received_by` in messages code instead of comparing with `user.id`, and call `support_service.sync_request` before committing a message added to an existing thread (reopens closed requests). See `docs/api-contract-support.md`.
 
+**Metrics:** `GET /metrics` (Prometheus) answers 404 without `METRICS_TOKEN` or when the request came through Cloudflare. Metrics are defined in `app/metrics.py`; labels must stay low-cardinality (route templates, never ids or emails). Pass `kind=` to `EmailService.send_email` unless `other` fits. See `docs/metrics.md`.
+
 **app/main.py wiring things to know:**
 - Router order matters: `breeding_planner` and `waitlist` are included **before** `breedings`, so `/api/breedings/milestones/...` doesn't match `/api/breedings/{breeding_id}`.
 - CORS middleware is added **last** on purpose, which makes it the outermost layer and keeps CORS headers on responses produced by inner middleware (e.g. the billing rate limiter's 429). `tests/unit/test_middleware_order.py` checks this.

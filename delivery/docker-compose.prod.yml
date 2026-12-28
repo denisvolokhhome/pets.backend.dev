@@ -122,8 +122,14 @@ services:
 
   backend:
     image: 192.168.68.110:80/breedly/breedly-backend:${BACKEND_TAG:-unset}
-    env_file: .env
-    environment: *backend-env
+    env_file: .env   # METRICS_TOKEN here turns on GET /metrics (fastapi-backend/docs/metrics.md)
+    environment:
+      <<: *backend-env
+      # The workers share their Prometheus numbers here. Only set where the tmpfs below exists:
+      # the app does not start if the directory is missing.
+      PROMETHEUS_MULTIPROC_DIR: /run/prometheus
+    tmpfs:
+      - /run/prometheus   # empty again on every container start
     ports:
       - "127.0.0.1:8000:8000"
     volumes:

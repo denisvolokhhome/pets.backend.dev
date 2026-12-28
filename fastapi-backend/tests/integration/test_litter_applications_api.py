@@ -367,7 +367,7 @@ def sent_emails(monkeypatch):
     from app.services import email_service as email_module
     sent = []
 
-    async def fake_send_email(self, to, subject, html, text=None):
+    async def fake_send_email(self, to, subject, html, text=None, **kwargs):
         sent.append({"to": to, "subject": subject, "html": html})
         return True
 
