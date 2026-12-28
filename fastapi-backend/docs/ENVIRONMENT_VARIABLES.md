@@ -396,6 +396,18 @@ Deployment environment: `development`, `staging` or `production`.
   and `.invalid`, so every account that can register can also reset its password.
 - Any other value keeps sign-up permissive and lets `EmailStr` accept `.test` domains, so
   QA accounts like `tester@example.test` work end-to-end (including password reset).
+- `production` also turns the API docs off, see `ENABLE_API_DOCS`.
+
+---
+
+#### `ENABLE_API_DOCS`
+
+Serves `/api/docs`, `/api/redoc` and `/api/openapi.json`. When off, all of them answer 404.
+
+**Format:** Boolean (`true` or `false`)
+
+**Default:** unset or empty, which means off when `ENVIRONMENT=production` and on otherwise.
+`docker-compose.prod.yml` also sets it to `false`, so the server's `.env` cannot turn it on.
 
 ---
 

@@ -465,9 +465,9 @@ sudo systemctl reload nginx
 curl http://localhost:8000/health
 # Expected: {"status": "healthy"}
 
-# API documentation accessible
-curl http://localhost:8000/api/docs
-# Should return HTML
+# API documentation is off in production
+curl -o /dev/null -w '%{http_code}\n' http://localhost:8000/api/docs
+# Expected: 404
 
 # Test database
 curl http://localhost:8000/health/db
@@ -795,7 +795,7 @@ appendfsync everysec
 
 ### 1. API Documentation
 
-- [ ] API documentation accessible at `/api/docs`
+- [ ] API documentation answers 404 at `/api/docs` in production (`ENABLE_API_DOCS`)
 - [ ] All endpoints documented
 - [ ] Example requests/responses provided
 - [ ] Error codes documented

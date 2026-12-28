@@ -231,9 +231,10 @@ app = FastAPI(
     Currently no rate limiting is enforced, but may be added in future versions.
     """,
     version="0.1.0",
+    # Without the schema URL FastAPI serves none of the docs pages either
     docs_url="/api/docs",
     redoc_url="/api/redoc",
-    openapi_url="/api/openapi.json",
+    openapi_url="/api/openapi.json" if settings.api_docs_enabled else None,
     lifespan=lifespan,
     contact={
         "name": "API Support",
@@ -360,12 +361,14 @@ async def serve_photo(rest: str) -> Response:
 @app.get("/")
 async def root() -> dict:
     """Root endpoint returning API information."""
-    return {
+    info = {
         "name": settings.app_name,
         "version": "0.1.0",
         "status": "operational",
-        "docs": "/api/docs"
     }
+    if app.openapi_url:
+        info["docs"] = app.docs_url
+    return info
 
 
 # Include routers

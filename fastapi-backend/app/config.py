@@ -1,7 +1,7 @@
 """Application configuration using Pydantic Settings."""
 
 import os
-from typing import List
+from typing import List, Optional
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -81,6 +81,18 @@ class Settings(BaseSettings):
         description="Deployment environment: development, staging or production. "
                     "Production enables strict email validation (no reserved domains such as .test)."
     )
+
+    enable_api_docs: Optional[bool] = Field(
+        default=None,
+        description="Serve /api/docs, /api/redoc and /api/openapi.json. "
+                    "Unset = everywhere except production. Read it through api_docs_enabled."
+    )
+
+    @field_validator("enable_api_docs", mode="before")
+    @classmethod
+    def parse_enable_api_docs(cls, v):
+        """An empty value in .env means unset."""
+        return None if v == "" else v
 
     # Client IP resolution (rate limiting). The app sits behind Cloudflare Tunnel + nginx,
     # so the socket peer is a proxy and X-Forwarded-For's leftmost entry is client-controlled.
@@ -401,6 +413,13 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.environment.strip().lower() == "production"
+
+    @property
+    def api_docs_enabled(self) -> bool:
+        """Whether the API docs are public: ENABLE_API_DOCS, or by environment when it is unset."""
+        if self.enable_api_docs is None:
+            return not self.is_production
+        return self.enable_api_docs
 
     def get_allowed_origins_list(self) -> List[str]:
         """Parse allowed origins from comma-separated string."""

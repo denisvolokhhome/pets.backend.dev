@@ -379,7 +379,7 @@ erDiagram
 
 ### 7.1 REST API
 
-Base URL: `https://api.breedly.us` (prod), `https://api-dev.breedly.us` (dev), `http://breedly.com:8000` (local). OpenAPI docs at `/api/docs`. Errors are always `{"detail": ..., "error_code": ...}`.
+Base URL: `https://api.breedly.us` (prod), `https://api-dev.breedly.us` (dev), `http://breedly.com:8000` (local). OpenAPI docs at `/api/docs` (off in production). Errors are always `{"detail": ..., "error_code": ...}`.
 
 | Group | Prefix | Endpoints | Auth |
 | --- | --- | ---: | --- |
